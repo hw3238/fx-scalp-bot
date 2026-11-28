@@ -6,6 +6,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 MODE="${1:-public}"
+VERSION="$(node -p "require('$ROOT/package.json').version")"
 JAVA_HOME="${JAVA_HOME:-$HOME/.deps/jdk17/jdk-17.0.21.1+2}"
 export JAVA_HOME
 export PATH="$JAVA_HOME/bin:$PATH"
@@ -40,7 +41,7 @@ ALIGNED="$ROOT/.tmp/app-aligned-$MODE.apk"
 mkdir -p "$ROOT/.tmp"
 "$BUILD_TOOLS/zipalign" -f -p 4 "$UNSIGNED" "$ALIGNED"
 
-TARGET="$OUT_DIR/fx-scalp-bot-$MODE-v1.0.7.apk"
+TARGET="$OUT_DIR/fx-scalp-bot-$MODE-v$VERSION.apk"
 "$BUILD_TOOLS/apksigner" sign \
   --ks "$ROOT/android/keys/fxscalp-release.jks" \
   --ks-pass pass:fxscalp2026 --key-pass pass:fxscalp2026 \

@@ -1,7 +1,7 @@
 {
   "name": "fx-scalp-bot",
   "private": true,
-  "version": "1.0.7",
+  "version": "1.0.8",
   "type": "module",
   "description": "FX 골드·비트코인 다중 분할 스캘핑 자동매매 (MetaApi / FxPro-MT5)",
   "scripts": {
@@ -24,7 +24,10 @@
     "tune:v106": "esbuild scripts/tune-v106.ts --bundle --platform=node --format=esm --outfile=.tmp/tune-v106.mjs --log-level=error && node .tmp/tune-v106.mjs",
     "backtest:v107": "esbuild scripts/backtest-v107.ts --bundle --platform=node --format=esm --outfile=.tmp/backtest-v107.mjs --log-level=error && node .tmp/backtest-v107.mjs",
     "tune:v107": "esbuild scripts/tune-v107.ts --bundle --platform=node --format=esm --outfile=.tmp/tune-v107.mjs --log-level=error && node .tmp/tune-v107.mjs",
-    "diagnose:live": "esbuild scripts/live-diagnose.ts --bundle --platform=node --format=esm --outfile=.tmp/live-diagnose.mjs --log-level=error && node .tmp/live-diagnose.mjs"
+    "diagnose:live": "esbuild scripts/live-diagnose.ts --bundle --platform=node --format=esm --outfile=.tmp/live-diagnose.mjs --log-level=error && node .tmp/live-diagnose.mjs",
+    "backtest:v108": "esbuild scripts/backtest-v108.ts --bundle --platform=node --format=esm --outfile=.tmp/backtest-v108.mjs --log-level=error && node .tmp/backtest-v108.mjs",
+    "tune:v108": "esbuild scripts/tune-v108.ts --bundle --platform=node --format=esm --outfile=.tmp/tune-v108.mjs --log-level=error && node .tmp/tune-v108.mjs",
+    "e2e:update": "node scripts/update-e2e.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^6.2.3",

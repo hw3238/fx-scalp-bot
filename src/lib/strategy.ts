@@ -316,6 +316,8 @@ export interface TrailingConfig {
   beAtr: number;
   /** 추적 손절 폭 — 최고 수익 대비 (0 = 트레일링 끔) */
   trailAtr: number;
+  /** 가동선 하한 = 왕복 스프레드 × 이 배수 (v1.0.8 · 0/없음 = 끔) */
+  armSpreadMult?: number;
 }
 
 /** v1.0.7 기본 청산 배수 — 빠른 확정선은 폐지했다. */
@@ -340,6 +342,7 @@ export function trailPlan(
   atrValue: number,
   peakInput = 0,
   cfg: TrailingConfig = DEFAULT_TRAILING,
+  armFloorUsd = 0,
 ): TrailPlan {
   const cap = Number.isFinite(equity) && equity > 0 ? equity : 10000;
   const atrUsd = Number.isFinite(atrValue) && atrValue > 0 && Number.isFinite(unitPerPrice) && unitPerPrice > 0
@@ -348,7 +351,11 @@ export function trailPlan(
   const armMult = Number.isFinite(cfg.armAtr) && cfg.armAtr > 0 ? cfg.armAtr : DEFAULT_TRAILING.armAtr;
   const giveMult = Number.isFinite(cfg.giveBackAtr) && cfg.giveBackAtr > 0 ? cfg.giveBackAtr : DEFAULT_TRAILING.giveBackAtr;
   const slMult = Number.isFinite(cfg.slAtr) && cfg.slAtr > 0 ? cfg.slAtr : DEFAULT_TRAILING.slAtr;
-  const armUsd = Math.max(cap * 0.0015, atrUsd * armMult);
+  const armUsd = Math.max(
+    cap * 0.0015,
+    atrUsd * armMult,
+    Number.isFinite(armFloorUsd) && armFloorUsd > 0 ? armFloorUsd : 0,
+  );
   const giveBackUsd = atrUsd > 0
     ? clamp(atrUsd * giveMult, armUsd * 0.25, armUsd * 0.6)
     : armUsd * 0.4;
@@ -394,6 +401,8 @@ export interface BuildOptions {
   plans?: Record<string, TrailingConfig>;
   /** 묶음별 진입 기법 */
   strategies?: Record<string, string>;
+  /** `${symbol}:${tf}` 키의 왕복 스프레드 (가격 단위) — 가동선 하한 계산용 (v1.0.8) */
+  spreads?: Record<string, number>;
 }
 
 /**
@@ -438,7 +447,15 @@ export function buildBaskets(
       const unit = valuePerPriceUnit(key) * totalVolume;
       const atrValue = opts.atrs[id] ?? NaN;
       const peak = Math.max(pnl, opts.peaks?.[id] ?? 0);
-      const plan = trailPlan(opts.equity, unit, same.length, atrValue, peak, opts.plans?.[id] ?? opts.trail);
+      const plan = trailPlan(
+        opts.equity,
+        unit,
+        same.length,
+        atrValue,
+        peak,
+        opts.plans?.[id] ?? opts.trail,
+        (opts.spreads?.[id] ?? 0) * unit * ((opts.plans?.[id] ?? opts.trail)?.armSpreadMult ?? 0),
+      );
       const progress = plan.armed ? 100 : plan.armUsd > 0 ? Math.min(100, Math.max(0, (pnl / plan.armUsd) * 100)) : 0;
       out.push({
         id,
@@ -512,12 +529,15 @@ export type BasketAction = 'TP' | 'TRAIL' | 'MOMENTUM' | 'SL' | null;
  * 3) 가동선을 넘긴 뒤 최고 수익 대비 되돌림 → TRAIL (수익 확정)
  * 4) 가동선을 넘긴 뒤 모멘텀이 꺾임 → MOMENTUM (수익 확정)
  */
-export function basketAction(basket: Basket, momentumBroken = false): BasketAction {
+export function basketAction(basket: Basket, momentumBroken = false, fastScalp = false): BasketAction {
   if (basket.pnl <= -basket.slUsd) return 'SL';
   if (basket.tpUsd > 0 && basket.pnl >= basket.tpUsd) return 'TP';
   // 본전 손절: 이익이 beUsd 까지 갔다가 다시 0 아래로 돌아오면 그 자리에서 정리한다.
   if (basket.beOn && basket.pnl <= 0) return 'TRAIL';
   if (basket.armed && basket.pnl <= basket.trailPnl) return 'TRAIL';
+  // v1.0.8 모멘텀 스캘핑: 단기 모멘텀이 반대로 돌아서면 가동선을 넘기 전이라도 수익 중이면 바로 익절한다.
+  // (빠른 회전용 기법 전용 — 다른 기법은 기존처럼 가동선을 넘긴 뒤에만 모멘텀 청산한다)
+  if (fastScalp && momentumBroken && basket.pnl > 0) return 'MOMENTUM';
   if (basket.armed && momentumBroken && basket.pnl > 0) return 'MOMENTUM';
   return null;
 }

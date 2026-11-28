@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AppSettings, Basket, SymbolKey } from '../lib/types';
-import { SYMBOLS, spreadFor, tfOn } from '../lib/types';
+import { APP_VERSION, SYMBOLS, spreadFor, tfOn } from '../lib/types';
 import type { useEngine } from '../lib/useEngine';
 import { spreadText } from '../lib/symbols';
 import { leverageText, money, num, signedMoney, timeAgo, timeHM } from '../lib/format';
 import { POOLS, STRATEGY_BY_ID, TIMEFRAMES, type StrategyId, type Timeframe } from '../lib/strategies';
+import type { UpdateCheckState } from '../lib/update';
 
 interface Props {
   settings: AppSettings;
@@ -16,12 +17,14 @@ interface Props {
   onCloseBasket: (basket: Basket) => void;
   onGoSettings: () => void;
   onOpenAccounts: () => void;
+  update?: UpdateCheckState;
+  onOpenUpdate?: () => void;
   notify: (text: string, error?: boolean) => void;
 }
 
 const tfLabel = (tf: Timeframe) => (tf === '1m' ? '1분봉' : '5분봉');
 
-export function Cockpit({ settings, engine, onToggleSymbol, onToggleTf, onToggleAuto, onEmergency, onCloseBasket, onGoSettings, onOpenAccounts, notify }: Props) {
+export function Cockpit({ settings, engine, onToggleSymbol, onToggleTf, onToggleAuto, onEmergency, onCloseBasket, onGoSettings, onOpenAccounts, update, onOpenUpdate, notify }: Props) {
   const { state, pnl } = engine;
   const [confirming, setConfirming] = useState(false);
   const [pickerOpen, setPickerOpen] = useState<Timeframe | null>(null);
@@ -83,10 +86,18 @@ export function Cockpit({ settings, engine, onToggleSymbol, onToggleTf, onToggle
           <b>스캘프 FX</b>
           <span>auto</span>
         </div>
-        <button className="pill pill-btn" type="button" title="계좌 전환" onClick={onOpenAccounts} data-testid="account-pill">
-          <i className={`dot ${dotClass || (settings.mode === 'virtual' ? 'live' : '')}`} />
-          <span className="num">{pillText}</span>
-        </button>
+        <div className="topbar-actions">
+          {update?.status === 'available' && (
+            <button className="update-badge" type="button" data-testid="update-badge" onClick={onOpenUpdate}>
+              <i />
+              <span>{`v${update.remote.version} 업데이트`}</span>
+            </button>
+          )}
+          <button className="pill pill-btn" type="button" title={`계좌 전환 · v${APP_VERSION}`} onClick={onOpenAccounts} data-testid="account-pill">
+            <i className={`dot ${dotClass || (settings.mode === 'virtual' ? 'live' : '')}`} />
+            <span className="num">{pillText}</span>
+          </button>
+        </div>
       </header>
 
       <div className="fade-in">
@@ -142,7 +153,7 @@ export function Cockpit({ settings, engine, onToggleSymbol, onToggleTf, onToggle
               <div className="state" data-testid="auto-state">{autoOn ? '자동매매 가동 중' : '자동매매 중지됨'}</div>
               <div className="desc">
                 {autoOn
-                  ? `${settings.pollSec}초마다 1분봉과 5분봉을 따로 읽습니다. 1분봉은 ${s1.short}, 5분봉은 ${s5.short} — 각 분봉에서 진입 자리가 나오면 서로 기다리지 않고 바로 들어가며, 수익이 나면 여러 단을 쌓고 목표가에 잘리지 않고 추적선·모멘텀 꺾임에서 일괄 청산합니다.`
+                  ? `${settings.pollSec}초마다 1분봉과 5분봉을 따로 읽습니다. 기본은 ${s1.short}/${s5.short} — 단기 모멘텀이 잡히면 바로 들어가고, 짧은 수익권에서 빠르게 익절한 뒤 같은 틱에서 다시 다음 모멘텀으로 회전합니다.`
                   : `활성 종목 ${enabledCount}개 · 1분봉 ${s1.short} / 5분봉 ${s5.short} 대기 중`}
               </div>
             </div>
@@ -170,6 +181,14 @@ export function Cockpit({ settings, engine, onToggleSymbol, onToggleTf, onToggle
           <div className="card-title">
             <h2>매매기법</h2>
             <span className="aside">1분봉 · 5분봉 독립</span>
+          </div>
+          <div className="zero-gap" data-testid="zero-gap">
+            <b>무공백 연속 회전</b>
+            <span className="num">
+              {state.reentries > 0
+                ? `청산 → 즉시 재진입 ${state.reentries}회${state.lastGapSec !== null ? ` · 마지막 공백 ${state.lastGapSec.toFixed(1)}초` : ''}`
+                : '포지션이 닫히면 같은 틱에서 바로 다음 신호로 다시 들어갑니다(진입 잠금·청산 후 대기 없음)'}
+            </span>
           </div>
           {TIMEFRAMES.map((tf) => {
             const ch = state.channels[tf];
@@ -209,6 +228,13 @@ export function Cockpit({ settings, engine, onToggleSymbol, onToggleTf, onToggle
                   </div>
                 </div>
                 <div className="strat-tag">{def.tagline}</div>
+                {def.id.includes('momentum-scalp') && (
+                  <div className="status-box err" data-testid={`momentum-warn-${tf}`} style={{ marginTop: 8 }}>
+                    실측 경고 — 이 계좌의 스프레드로는 백테스트 순손익이 마이너스입니다(1분봉 −179% · 5분봉 −34%).
+                    무공백 회전은 회전마다 왕복 스프레드를 치르기 때문입니다. 데모에서 먼저 확인하고, 최근 8건 승률 50% 미만·3연패·
+                    손익비 0.85 미만이면 자동으로 다른 기법으로 바꿉니다.
+                  </div>
+                )}
                 <div className="metrics" style={{ marginTop: 6 }}>
                   <div className="metric">
                     <div className="k">최근 승률</div>
@@ -297,11 +323,11 @@ export function Cockpit({ settings, engine, onToggleSymbol, onToggleTf, onToggle
           )}
           <div className="inline-note" style={{ marginTop: 8 }}>
             <span>
-              1분봉 채널과 5분봉 채널은 서로의 방향을 보지 않습니다. 각 분봉에서 그 분봉 전용 기법의 진입 자리가 나오면 바로
-              진입하고, 가격이 간격만큼 움직일 때마다 다리를 쌓습니다(개수 제한 없음 · 가용 마진 한도). 수익은 고정 목표로 자르지 않고
-              최고 수익 대비 되돌림이나 모멘텀 꺾임에서 전량 청산하며, 최근 8건 승률 50% 미만·3연패·손익비 0.85 미만이면 같은 분봉 풀에서
-              점수가 가장 높은 기법으로 즉시 바꿉니다(교체 후 10분 쿨다운). 각 종목 카드에는 그 분봉이 지금 왜 대기 중인지(진입 자리 대기 ·
-              변동성 부족 · 증거금 부족)가 표시됩니다.
+              1분봉 채널과 5분봉 채널은 서로의 방향을 보지 않습니다. 각 분봉의 기법이 진입 자리를 만들면 바로 진입하고,
+              가격이 간격만큼 움직일 때마다 다리를 쌓습니다(개수 제한 없음 · 가용 마진 한도). v1.0.8 기본 기법은 실시간 단기 모멘텀
+              스캘핑이며, 합산 순수익이 왕복 스프레드를 넘는 짧은 수익권(가동 0.3 ATR · 추적 0.14 ATR)에 닿거나 모멘텀이 반대로 돌아서면
+              그 자리에서 전량 청산하고, 청산된 같은 틱에서 다시 현재 모멘텀 방향으로 진입합니다(쿨다운 0초). 최근 8건 승률 50% 미만·3연패·
+              손익비 0.85 미만이면 같은 분봉 풀에서 점수가 가장 높은 기법으로 즉시 바꿉니다(교체 후 10분 쿨다운).
             </span>
           </div>
         </div>

@@ -254,6 +254,7 @@ public class FxAutoTradeService extends Service {
                 String key = symbol + "|" + tf;
                 long barMs = "5m".equals(tf) ? 300000L : 60000L;
 
+                boolean justClosed = false;
                 if (legs.containsKey(key)) {
                     double totalVolume = volume.getOrDefault(key, 0.0);
                     double unit = contract * totalVolume;
@@ -262,8 +263,11 @@ public class FxAutoTradeService extends Service {
                     double tpUsd = atrUsd * prm[0];
                     double slUsd = Math.min(Math.max(atrUsd * prm[1], 0.01), equity * 0.25);
                     double cycleLoss = equity * (prm[9] / 100.0);
-                    double armUsd = atrUsd * prm[2];
+                    // 가동선 = max(arm×ATR, 왕복 스프레드×armSpreadMult) — 비용을 넘긴 수익만 익절로 센다 (v1.0.8)
+                    double armSpreadMult = prm.length > 12 ? prm[12] : 0;
+                    double armUsd = Math.max(atrUsd * prm[2], spread * armSpreadMult * unit);
                     double trailUsd = atrUsd * prm[4];
+                    boolean fastScalp = id.startsWith("m1-momentum-scalp") || id.startsWith("m5-momentum-scalp");
                     String peakKey = KEY_PEAK + key;
                     double storedPeak = sp.getFloat(peakKey, 0f);
                     double peak = Math.max(currentPnl, storedPeak);
@@ -275,6 +279,8 @@ public class FxAutoTradeService extends Service {
                     if (currentPnl <= -Math.min(slUsd, cycleLoss)) reason = "SL";
                     else if (tpUsd > 0 && currentPnl >= tpUsd) reason = "TP";
                     else if (trailOn && currentPnl <= peak - trailUsd) reason = "TRAIL";
+                    // v1.0.8 — 모멘텀 스캘핑은 가동선 전이라도 수익 중 단기 모멘텀이 반대로 돌아서면 바로 익절
+                    else if (fastScalp && currentPnl > 0 && FxStrategy.reversed(s, idx, isBuy.getOrDefault(key, true))) reason = "MOMENTUM";
                     else if (prm[10] > 0 && ageMs >= (long) prm[10] * barMs) reason = "TIME";
 
                     if (reason != null) {
@@ -282,31 +288,39 @@ public class FxAutoTradeService extends Service {
                         sp.edit().remove(peakKey).remove(KEY_ENTRY_AT + key).apply();
                         recordOutcome(sp, tf, id, currentPnl);
                         closedTf.add(tf);
+                        legs.remove(key);
+                        volume.remove(key);
+                        pnl.remove(key);
+                        ids.remove(key);
+                        justClosed = true;
                         lastLine = symbol + " " + tf + " " + FxStrategy.shortName(id) + " " + reason + " · "
                                 + FxApi.round2(currentPnl) + " USD 청산";
-                        continue;
-                    }
-
-                    // 다수 포지션 연속 진입 — 간격만큼 움직였으면 한 단 더. (꺼 둔 분봉은 추가하지 않는다)
-                    if (stacking && tfEnabled) {
-                        double lastEntry = lastOpen.getOrDefault(key, 0.0);
-                        double price = "5m".equals(tf) ? s.c[idx] : s.c[idx];
-                        double gap = Math.max(prm[6] * atr, spread * prm[7]);
-                        if (price > 0 && lastEntry > 0 && Math.abs(price - lastEntry) >= gap - 1e-9) {
-                            double base = FxSignal.baseLot(equity, contract, price, leverage);
-                            double lot = FxSignal.capLotByMargin(contract, price, base, freeMargin, leverage);
-                            if (lot > 0) {
-                                boolean buy = isBuy.getOrDefault(key, true);
-                                api.open(symbol, buy, lot, "FXS " + tf);
-                                lastLine = symbol + " " + tf + " " + (legs.get(key) + 1) + "단 추가 · " + lot + "랏";
-                                continue;
+                        // v1.0.8 — 여기서 continue 하지 않는다. 같은 루프에서 바로 재진입을 판단한다(무공백).
+                    } else {
+                        // 다수 포지션 연속 진입 — 간격만큼 움직였으면 한 단 더. (꺼 둔 분봉은 추가하지 않는다)
+                        boolean stacked = false;
+                        if (stacking && tfEnabled) {
+                            double lastEntry = lastOpen.getOrDefault(key, 0.0);
+                            double price = s.c[idx];
+                            double gap = Math.max(prm[6] * atr, spread * prm[7]);
+                            if (price > 0 && lastEntry > 0 && Math.abs(price - lastEntry) >= gap - 1e-9) {
+                                double base = FxSignal.baseLot(equity, contract, price, leverage);
+                                double lot = FxSignal.capLotByMargin(contract, price, base, freeMargin, leverage);
+                                if (lot > 0) {
+                                    boolean buy = isBuy.getOrDefault(key, true);
+                                    api.open(symbol, buy, lot, "FXS " + tf);
+                                    lastLine = symbol + " " + tf + " " + (legs.get(key) + 1) + "단 추가 · " + lot + "랏";
+                                    stacked = true;
+                                }
                             }
                         }
+                        if (!stacked) {
+                            lastLine = symbol + " " + tf + " " + FxStrategy.shortName(id)
+                                    + (trailOn ? " 추적 중 · 최고 " + FxApi.round2(peak) : " 보유 " + legs.get(key) + "단")
+                                    + " " + FxApi.round2(currentPnl) + " USD";
+                        }
+                        continue;
                     }
-                    lastLine = symbol + " " + tf + " " + FxStrategy.shortName(id)
-                            + (trailOn ? " 추적 중 · 최고 " + FxApi.round2(peak) : " 보유 " + legs.get(key) + "단")
-                            + " " + FxApi.round2(currentPnl) + " USD";
-                    continue;
                 }
 
                 int sig = FxStrategy.signal(id, s, idx);
@@ -330,7 +344,8 @@ public class FxAutoTradeService extends Service {
                             .putFloat(KEY_PEAK + key, 0f)
                             .putLong(KEY_ENTRY_AT + key, System.currentTimeMillis())
                             .apply();
-                    lastLine = symbol + " " + tf + " " + (sig > 0 ? "매수" : "매도") + " 진입 · " + lot + "랏 · " + FxStrategy.shortName(id);
+                    lastLine = symbol + " " + tf + " " + (sig > 0 ? "매수" : "매도") + " 진입 · " + lot + "랏 · " + FxStrategy.shortName(id)
+                            + (justClosed ? " (청산 직후 즉시 재진입)" : "");
                 } else {
                     lastLine = symbol + " " + tf + " 가용 증거금 부족 · 진입 대기";
                 }

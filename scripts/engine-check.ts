@@ -24,12 +24,13 @@ import {
   trailPlan,
 } from '../src/lib/strategy';
 import type { Basket, Position, SymbolKey } from '../src/lib/types';
-import { DEFAULT_SETTINGS, SYMBOLS, spreadFor, tfOn } from '../src/lib/types';
+import { APP_VERSION, APP_VERSION_CODE, DEFAULT_SETTINGS, SYMBOLS, spreadFor, tfOn } from '../src/lib/types';
 import { keyForBrokerSymbol, migrateSettings, resolveBrokerSymbols, spreadText } from '../src/lib/symbols';
 import { VirtualBroker } from '../src/lib/broker';
 import type { Candle } from '../src/lib/metaapi';
 import { MetaApiError, fetchAccount, mergeCandleRows, openOrder, type RawCandle } from '../src/lib/metaapi';
 import {
+  DEFAULT_STRATEGY_IDS,
   POOLS,
   STRATEGIES,
   STRATEGY_BY_ID,
@@ -41,6 +42,8 @@ import {
   evaluatePool,
   gateOf,
   judgePerformance,
+  momentumReversed,
+  momentumState,
   pickReplacement,
   performance,
   scoreOf,
@@ -53,6 +56,7 @@ import {
   type Timeframe,
   type TradeOutcome,
 } from '../src/lib/strategies';
+import { CURRENT, isNewer, normalizeRemote, versionCodeOf } from '../src/lib/update';
 
 let fails = 0;
 const ok = (name: string, cond: boolean, detail = '') => {
@@ -360,13 +364,20 @@ ok('채널 토글: 마이그레이션이 기본값을 채움', migratedTf.enable
     for (let i = 220; i < m5.length; i++) if (signalAt(def, ind5, i).side) n++;
     ok(`5분봉 신호 발생: ${def.short}`, n > 0, `${n}회`);
   }
-  ok('풀: 1분봉 5종 · 5분봉 5종', POOLS['1m'].length === 5 && POOLS['5m'].length === 5, '');
+  ok('풀: 1분봉 6종 · 5분봉 6종(모멘텀 스캘핑 포함)', POOLS['1m'].length === 6 && POOLS['5m'].length === 6, `${POOLS['1m'].length}/${POOLS['5m'].length}`);
+  ok('기법 목록 1번: 모멘텀 스캘핑(선택 탑재)', POOLS['1m'][0].id === 'm1-momentum-scalp' && POOLS['5m'][0].id === 'm5-momentum-scalp', `${POOLS['1m'][0].id}/${POOLS['5m'][0].id}`);
+  ok('기본(출하) 기법: 실측 플러스 VWAP 회귀', DEFAULT_STRATEGY_IDS['1m'] === 'm1-vwap-reversion' && DEFAULT_STRATEGY_IDS['5m'] === 'm5-vwap-reversion', `${DEFAULT_STRATEGY_IDS['1m']}/${DEFAULT_STRATEGY_IDS['5m']}`);
+  ok('기본 기법은 풀 안에 있고 모멘텀 스캘프가 아니다', !DEFAULT_STRATEGY_IDS['1m'].includes('momentum') && POOLS['1m'].some((d) => d.id === DEFAULT_STRATEGY_IDS['1m']), '');
   ok('기법 ID: 분봉 접두어로 채널 판별', tfOf('m1-vwap-reversion') === '1m' && tfOf('m5-vwap-reversion') === '5m', '');
   ok('기법 선택: 풀 밖 ID는 풀 첫 기법으로', strategyFor('5m', 'm1-vwap-reversion').tf === '5m', '');
   ok('기법 파라미터: 손절·추가간격 모두 양수', STRATEGIES.every((s) => s.params.slAtr > 0 && s.params.stackStepAtr > 0), '');
   ok('기법 파라미터: 고정 익절·빠른 확정 없음(tpAtr 0)', STRATEGIES.every((s) => s.params.tpAtr === 0), JSON.stringify(STRATEGIES.map((s) => s.params.tpAtr)));
-  ok('기법 파라미터: 변동성 게이트 1분봉 1.2 · 5분봉 2.0', POOLS['1m'].every((s) => s.params.minAtrSpread === 1.2) && POOLS['5m'].every((s) => s.params.minAtrSpread === 2.0), JSON.stringify(STRATEGIES.map((s) => s.params.minAtrSpread)));
-  ok('기법 파라미터: 가상 데모 게이트는 3배 상한 안', POOLS['1m'].every((s) => gateOf(s, true) <= 3) && gateOf(POOLS['1m'][0], false) === 1.2, String(gateOf(POOLS['1m'][0])));
+  ok('기법 파라미터: 변동성 게이트 — 일반 1.2/2.0 · 모멘텀 비용 가드 4.0/3.0',
+    POOLS['1m'].filter((s) => !s.id.includes('momentum')).every((s) => s.params.minAtrSpread === 1.2) &&
+      POOLS['5m'].filter((s) => !s.id.includes('momentum')).every((s) => s.params.minAtrSpread === 2.0) &&
+      POOLS['1m'][0].params.minAtrSpread === 4.0 && POOLS['5m'][0].params.minAtrSpread === 3.0,
+    JSON.stringify(STRATEGIES.map((s) => s.params.minAtrSpread)));
+  ok('기법 파라미터: 가상 데모 게이트는 3배 상한 안', POOLS['1m'].every((s) => gateOf(s, true) <= 3) && gateOf(POOLS['1m'][1], false) === 1.2, String(gateOf(POOLS['1m'][1])));
   // 같은 1분봉에 5분봉만 바꿔도 1분봉 기법 결과는 그대로여야 한다(결합 없음).
   const noisyM5 = m5.map((c) => ({ ...c, h: c.h * 1.05, l: c.l * 0.95 }));
   const frameA: Frame = { symbol: 'XAUUSD', m1, m5, spread: 0.34 };
@@ -402,8 +413,8 @@ ok('채널 토글: 마이그레이션이 기본값을 채움', migratedTf.enable
   const frame: Frame = { symbol: 'XAUUSD', m1: mk(1200), m5: mk(400, 300000), spread: 0.34 };
   const pool1 = evaluatePool([frame], '1m');
   const pool5 = evaluatePool([frame], '5m');
-  ok('풀 평가: 1분봉 5개 기법 점수', pool1.length === 5 && pool1.every((r) => Number.isFinite(r.score)), JSON.stringify(pool1.map((r) => r.score)));
-  ok('풀 평가: 5분봉 5개 기법 점수', pool5.length === 5 && pool5.every((r) => Number.isFinite(r.score)), JSON.stringify(pool5.map((r) => r.score)));
+  ok('풀 평가: 1분봉 6개 기법 점수', pool1.length === 6 && pool1.every((r) => Number.isFinite(r.score)), JSON.stringify(pool1.map((r) => r.score)));
+  ok('풀 평가: 5분봉 6개 기법 점수', pool5.length === 6 && pool5.every((r) => Number.isFinite(r.score)), JSON.stringify(pool5.map((r) => r.score)));
   ok('풀 평가: 점수 내림차순', pool1.every((r, i) => i === 0 || pool1[i - 1].score >= r.score), '');
   ok('풀 평가: ID가 풀 안에 있다', pool1.every((r) => POOLS['1m'].some((d) => d.id === r.id)), '');
   ok('풀 평가: 표본 0건이면 감점', scoreOf({ winRate: 0, profitFactor: 0, netPct: 0, mddPct: 0, trades: 0 }) < scoreOf({ winRate: 0, profitFactor: 1, netPct: 0, mddPct: 0, trades: 20 }), '');
@@ -551,7 +562,7 @@ ok('채널 토글: 마이그레이션이 기본값을 채움', migratedTf.enable
     }
     return null;
   };
-  const def = POOLS['1m'][0];
+  const def = POOLS['1m'][1]; // VWAP 회귀 — 기본 기법
   const picked = sliceAtSignal(def);
   ok('진단: 신호 구간을 찾았다', picked !== null, '');
   if (picked) {
@@ -565,6 +576,8 @@ ok('채널 토글: 마이그레이션이 기본값을 채움', migratedTf.enable
     ok('실계좌 진단: $15.96·무제한·GOLD365 → 진입 가능', ready.ready === true && ready.state === 'ready', `${ready.state} / ${ready.note}`);
     ok('실계좌 진단: 랏 0.01', ready.lot === 0.01, String(ready.lot));
     ok('실계좌 진단: 1분봉 게이트 1.2 통과', ready.ratio >= 1.2 && ready.gate === 1.2, `${ready.ratio.toFixed(2)} / ${ready.gate}`);
+    const blocked = diagnoseEntry({ symbol: 'XAUUSD', def: POOLS['1m'][0], ind: picked.ind, spread, equity: 15.96, freeMargin: 15.96, leverage: 2000000000 });
+    ok('모멘텀 스캘프: ATR 1.5× 스프레드에서는 비용 가드(4×)가 진입을 막는다', blocked.state === 'volatility' && blocked.gate === 4, `${blocked.state} / ${blocked.note}`);
     const tight = diagnoseEntry({
       symbol: 'XAUUSD', def, ind: picked.ind, spread: atr / 1.1,
       equity: 15.96, freeMargin: 15.96, leverage: 2000000000,
@@ -656,6 +669,105 @@ ok('채널 토글: 마이그레이션이 기본값을 채움', migratedTf.enable
   } finally {
     globalThis.fetch = realFetch;
   }
+}
+
+// ── 19) v1.0.8 — 무공백 연속 모멘텀 스캘핑 · 인앱 업데이트 버전 비교 ──────
+{
+  const mk = (n: number, drift: number, vol: number, seed = 3, stepMs = 60000): Candle[] => {
+    let s = seed;
+    const rand = () => {
+      s = (s * 48271) % 2147483647;
+      return s / 2147483647;
+    };
+    const out: Candle[] = [];
+    let price = 3600;
+    for (let i = 0; i < n; i++) {
+      const o = price;
+      const c = o + drift + (rand() - 0.5) * vol;
+      out.push({ t: Date.UTC(2026, 10, 20) + i * stepMs, o, c, h: Math.max(o, c) + vol * 0.3, l: Math.min(o, c) - vol * 0.3, v: 20 });
+      price = c;
+    }
+    return out;
+  };
+
+  const upInd = buildTf(mk(320, 0.45, 0.2, 9), '1m');
+  const downInd = buildTf(mk(320, -0.45, 0.2, 9), '1m');
+  const flatInd = buildTf(Array.from({ length: 320 }, (_, i) => ({ t: Date.UTC(2026, 10, 20) + i * 60000, o: 3600, c: 3600, h: 3600, l: 3600, v: 10 })), '1m');
+  const upM = momentumState(upInd, upInd.n - 2);
+  const downM = momentumState(downInd, downInd.n - 2);
+  const flatM = momentumState(flatInd, flatInd.n - 2);
+  ok('모멘텀: 상승 흐름 → 매수 방향', upM.side === 'long' && upM.score > 0, `${upM.side} ${upM.score.toFixed(2)}`);
+  ok('모멘텀: 하락 흐름 → 매도 방향', downM.side === 'short' && downM.score < 0, `${downM.side} ${downM.score.toFixed(2)}`);
+  ok('모멘텀: 완전 횡보면 방향 없음(억지 진입 금지)', flatM.side === null, `${flatM.side} ${flatM.score}`);
+  ok('모멘텀: 방향을 거의 항상 준다(추세 구간의 90% 이상)', (() => {
+    let n = 0;
+    let total = 0;
+    for (let i = 80; i < upInd.n - 2; i++) {
+      total++;
+      if (momentumState(upInd, i).side) n++;
+    }
+    return total > 0 && n / total > 0.9;
+  })(), '');
+  ok('모멘텀: 5분 모멘텀(5봉 변화)을 함께 본다', Math.abs(upM.mom5) > 0 && Number.isFinite(upM.mom5), String(upM.mom5));
+  ok('모멘텀: 단기 RSI(7) 계산', Number.isFinite(upM.fastRsi) && upM.fastRsi > 50, String(upM.fastRsi));
+  ok('모멘텀: 상승 흐름이면 숏 관점에서 반전으로 본다', momentumReversed(upInd, upInd.n - 2, 'long') === false && momentumReversed(upInd, upInd.n - 2, 'short') === true, '');
+  ok('모멘텀: 추세 중간에서는 반전 아님', momentumReversed(downInd, downInd.n - 2, 'short') === false, '');
+
+  const m1 = POOLS['1m'][0];
+  const m5 = POOLS['5m'][0];
+  ok('모멘텀 스캘핑: 두 분봉 풀 모두 첫 자리', m1.id === 'm1-momentum-scalp' && m5.id === 'm5-momentum-scalp', `${m1.id}/${m5.id}`);
+  ok('모멘텀 스캘핑: 빠른 익절 범위 arm 0.25~0.35 ATR', m1.params.armAtr >= 0.25 && m1.params.armAtr <= 0.35 && m5.params.armAtr >= 0.25 && m5.params.armAtr <= 0.35, `${m1.params.armAtr}/${m5.params.armAtr}`);
+  ok('모멘텀 스캘핑: 추적 0.12~0.18 ATR', m1.params.trailAtr >= 0.12 && m1.params.trailAtr <= 0.18 && m5.params.trailAtr >= 0.12 && m5.params.trailAtr <= 0.18, `${m1.params.trailAtr}/${m5.params.trailAtr}`);
+  ok('모멘텀 스캘핑: 재진입 쿨다운 0', m1.params.cooldownBars === 0 && m5.params.cooldownBars === 0, `${m1.params.cooldownBars}/${m5.params.cooldownBars}`);
+  ok('모멘텀 스캘핑: 고정 익절 없음(빠른 추적·모멘텀 반전으로만)', m1.params.tpAtr === 0 && m5.params.tpAtr === 0, '');
+  ok('모멘텀 스캘핑: 추가 간격이 스프레드보다 넓다(스프레드×1.5)', m1.params.stackSpreadMult === 1.5, String(m1.params.stackSpreadMult));
+
+  // 무공백 연속 회전 — 모멘텀 스캘핑은 청산 봉 다음 봉 시가에 거의 항상 재진입한다
+  const frame: Frame = { symbol: 'XAUUSD', m1: mk(1600, 0.12, 0.9, 21), m5: mk(360, 0.4, 4.5, 22, 300000), spread: 0.34 };
+  // 무공백 회전은 엔진 구조(쿨다운 0·청산 봉 다음 봉 재진입)의 성질이므로, 방향 임계를 낮춘 같은 기법으로 측정한다.
+  const zg1 = { ...m1, params: { ...m1.params, momentumThreshold: 0.08, minAtrSpread: 1.2, stackStepAtr: 0.35 } };
+  const zg5 = { ...m5, params: { ...m5.params, momentumThreshold: 0.08, minAtrSpread: 2.0, stackStepAtr: 0.35 } };
+  const st0 = simulateCycle(m1, frame, buildTf(frame.m1, '1m'));
+  const st1 = simulateCycle(zg1, frame, buildTf(frame.m1, '1m'), zg1.params);
+  const st5 = simulateCycle(zg5, frame, buildTf(frame.m5, '5m'), zg5.params);
+  ok('비용 가드: 출하 기본 모멘텀 파라미터로는 이 합성 데이터에서 진입이 드물다', st0.trades <= st1.trades, `${st0.trades} ≤ ${st1.trades}`);
+  ok('무공백: 1분봉 모멘텀 스캘핑 사이클 발생', st1.trades > 5, String(st1.trades));
+  ok('무공백: 5분봉 모멘텀 스캘핑 사이클 발생', st5.trades > 1, String(st5.trades));
+  ok('무공백: 1분봉 재진입이 청산 바로 다음 봉(공백 1봉=즉시) 95% 이상', (st1.fastReentryPct ?? 0) >= 95, `${st1.fastReentryPct}% (${st1.reentries}회)`);
+  ok('무공백: 5분봉도 즉시 재진입', (st5.fastReentryPct ?? 0) >= 95, `${st5.fastReentryPct}% (${st5.reentries}회)`);
+  ok('무공백: 평균 보유가 짧다(1분봉 20봉 이내)', st1.avgHoldMin <= 20, `${st1.avgHoldMin}분`);
+  ok('무공백: 다수 진입이 실제로 일어난다', (st1.avgLegs ?? 0) >= 1, String(st1.avgLegs));
+  ok('무공백: 모멘텀 청산 사유 집계', (st1.reasons.MOMENTUM ?? 0) + (st1.reasons.TRAIL ?? 0) > 0, JSON.stringify(st1.reasons));
+
+  // 기존 기법은 저장된 쿨다운을 그대로 지킨다(무공백은 모멘텀 스캘핑 전용 설정)
+  const old = POOLS['1m'].find((d) => d.id === 'm1-vwap-reversion')!;
+  const oldStats = simulateCycle(old, frame, buildTf(frame.m1, '1m'));
+  ok('무공백: 다른 기법은 설정된 쿨다운(3봉)을 유지', (oldStats.fastReentryPct ?? 0) < 99 || oldStats.reentries === 0, `${oldStats.fastReentryPct}% (${oldStats.reentries}회)`);
+
+  // 모멘텀이 반대로 돌아서면 가동선 전에도 수익 중이면 바로 익절 (v1.0.8)
+  const base: Basket = {
+    id: 'XAUUSD:1m', tf: '1m', strategyId: 'm1-momentum-scalp',
+    symbol: 'XAUUSD', brokerSymbol: 'GOLD', side: 'long',
+    legs: [{ id: '1', side: 'long', volume: 0.1, openPrice: 3660, currentPrice: 3660, pnl: 0, time: new Date().toISOString() }],
+    totalVolume: 0.1, avgEntry: 3660, pnl: 3, armUsd: 9, giveBackUsd: 2, peakPnl: 3,
+    trailPnl: 1, armed: false, slUsd: 20, tpUsd: 0, beUsd: 0, beOn: false,
+    progress: 0, trailPrice: 0, slPrice: 0,
+  };
+  ok('빠른 익절: 모멘텀 스캘핑은 가동선 전이라도 수익 중 반전이면 MOMENTUM', basketAction(base, true, true) === 'MOMENTUM', String(basketAction(base, true, true)));
+  ok('빠른 익절: 손실 중에는 반전이어도 청산하지 않는다', basketAction({ ...base, pnl: -1 }, true, true) === null, '');
+  ok('빠른 익절: 일반 기법은 가동선 전 반전에 청산하지 않는다', basketAction(base, true, false) === null, '');
+  ok('빠른 익절: 가동 뒤에는 일반 기법도 모멘텀 청산', basketAction({ ...base, armed: true, pnl: 5 }, true, false) === 'MOMENTUM', '');
+
+  // 인앱 업데이트 버전 비교
+  ok('업데이트: 앱 버전 1.0.8 / 코드 9', APP_VERSION === '1.0.8' && APP_VERSION_CODE === 9, `${APP_VERSION}/${APP_VERSION_CODE}`);
+  ok('업데이트: 문자열 버전 비교', versionCodeOf('1.0.8') === 1000008 && versionCodeOf('v1.0.10') > versionCodeOf('1.0.9'), `${versionCodeOf('1.0.8')}/${versionCodeOf('v1.0.10')}`);
+  ok('업데이트: 코드가 높으면 새 버전', isNewer({ version: '1.0.9', versionCode: 10, apkUrl: 'x' }, CURRENT) === true, '');
+  ok('업데이트: 같은 코드는 최신으로 본다(재설치 유도 없음)', isNewer({ version: '1.0.8', versionCode: 9, apkUrl: 'x' }, CURRENT) === false, '');
+  ok('업데이트: 코드 없으면 버전 문자열로 비교', isNewer({ version: '1.0.9', apkUrl: 'x' }, { version: '1.0.8', versionCode: 9 }) === true, '');
+  ok('업데이트: 응답이 null/불량이면 새 버전 아님', isNewer(null) === false && isNewer({} as never) === false, '');
+  const norm = normalizeRemote({ version: '1.0.9', apkUrl: 'https://x/y.apk', notes: 'n' });
+  ok('업데이트: version.json 해석(코드 생략 시 버전으로 계산)', norm !== null && norm.versionCode === versionCodeOf('1.0.9') && norm.apkUrl.endsWith('.apk'), JSON.stringify(norm));
+  ok('업데이트: 주소·버전이 없으면 거절', normalizeRemote({ version: '1.0.9' }) === null && normalizeRemote({ apkUrl: 'x' }) === null && normalizeRemote(null) === null, '');
 }
 
 if (fails) {

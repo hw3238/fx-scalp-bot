@@ -1,5 +1,33 @@
 # 검증 기록
 
+## v1.0.8 — 앱 내 APK 업데이트 · 무공백 연속 회전(청산 직후 0초 재진입) · 모멘텀 스캘프 선택 탑재 (2026-11-28)
+
+| 항목 | 결과 |
+|---|---|
+| 인앱 업데이트 구조 | gh-pages 루트 `version.json`(`version`·`versionCode`·`apkUrl`·`notes`·`publishedAt`·`sizeBytes`·`sha256`) + `releases/fx-scalp-bot-public-v1.0.8.apk`. 앱이 설치본 `versionCode`(네이티브 `appInfo`)와 비교해 새 버전이면 상단 배지·설정 카드에 `앱 내 바로 업데이트 (vX)` 노출 |
+| Android 네이티브 | `FxAutoTradePlugin` 에 `appInfo`·`canInstallPackages`·`openInstallPermissionSettings`·`downloadAndInstallApk`(+`apkProgress` 이벤트) 추가 · `REQUEST_INSTALL_PACKAGES` 권한 · `FileProvider`(cache `apk-update/`) · `ACTION_VIEW` + `application/vnd.android.package-archive` 설치 인텐트 · 리다이렉트 4단계 추적 · 설치 권한 없으면 `needsPermission=true` + 설정 화면 |
+| 설정 보존 | 공개 APK로 덮어써도 `localStorage`(fxs.settings/channels/outcomes)와 `SharedPreferences`(fxs_native 토큰·계좌·기법·분봉)를 건드리지 않음. `Settings.tsx` 초기화는 저장된 토큰을 날리지 않고, 토큰 프리셋은 `personal` 빌드에서만 주입 |
+| 무공백 회전 (웹 엔진) | 청산 후 `return` 폐지 → 같은 틱에서 진입 판단 계속 · `startingBaskets` 3.5초 락 폐지(4초 중복 가드, 청산 시 즉시 해제) · 청산 시각 기록으로 `청산 → 즉시 재진입 N회 · 마지막 공백 x.x초` 화면 표시 |
+| 무공백 회전 (백테스트 엔진) | `simulateCycle` 이 청산 봉에서 바로 `tryEnter` 호출 → 청산 봉 **다음 봉 시가** 재진입. `cooldownBars 0` 기법은 즉시 재진입 97% 이상(합성 1분봉 98.8%). 다른 기법은 검증된 쿨다운 유지(1m 3~4봉, 5m 1봉) — 0으로 낮추면 1분봉 성적이 더 나빠짐(예: VWAP −47.7%→−66.6%) |
+| 모멘텀 스캘핑 | `m1-momentum-scalp`·`m5-momentum-scalp` 각 풀 1번. EMA9 기울기(3봉)+종가 변화율(3봉)+5봉 모멘텀+RSI(7)+봉 몸통을 ATR 정규화 합산, 임계 1.0. 청산 arm 0.3/0.35 ATR · trail 0.14/0.18 ATR · 가동선 하한 = 스프레드×1.3 · 모멘텀 반전 시 수익 중이면 즉시 익절 · 쿨다운 0 · 추가 간격 0.7 ATR/스프레드×1.5 |
+| 모멘텀 실측 (경고) | 1분봉 1,024조합 전부 순손실(최선 −179.1%, 골드+비트 7,744회 44.8% PF 0.78) · 5분봉 432조합 중 골드+비트 순손익+ 0개(최선 −23%, 출하값 −33.8%). 원인: 무공백 회전 = 회전마다 왕복 스프레드. **기본값에서 제외**하고 화면 경고 배지 + 자동 교체 안전판 유지 |
+| 기본 기법 | `DEFAULT_STRATEGY_IDS` = 1분봉·5분봉 **VWAP 회귀**(실측 5분봉 +8.3% PF 1.53). 저장 키를 `fxs.channels.v3` 로 올려 v1.0.7 저장본의 교체 이력만 이어받음 |
+| 백테스트 (4종목·스프레드 전액) | `docs/backtest-report-v1.0.8.md` — 5분봉 골드+비트: VWAP **164회 56.7% PF 1.53 +8.3%** · EMA 158회 53.2% PF 1.19 +4.9% · 돌파 230회 51.3% +1.1% · 볼린저 124회 59.7% +0.3% · 모멘텀 1,606회 48.8% PF 0.82 −33.8%. 1분봉 골드+비트: VWAP 690회 54.1% −5.6% · 볼린저 743회 45.1% −20.9% · 모멘텀 7,744회 44.8% −179.1% |
+| 파라미터 탐색 | `npm run tune:v108` — 모멘텀 2분봉 × 1,024조합(임계·게이트·arm·스프레드하한·trail·SL·간격·보유) → `docs/tuning-v1.0.8.json`. 1분봉 순손익+ 0/1,024 · 5분봉 0/1,024(4종목 기준), 골드+비트 기준 0개 |
+| 엔진 단위 검증 | `npm run check:engine` — **253항목 전부 통과** (모멘텀 방향 판정·횡보 무신호·5분 모멘텀·반전, 무공백 재진입 95%+, 빠른 모멘텀 익절, 비용 가드 4.0/3.0, 버전 비교·version.json 해석, 분봉 채널 토글, 무제한 레버리지, MetaApi 응답 stub) |
+| 타입·번들 | `tsc -b` 오류 0 · `vite build` 성공 (JS 282,698 B · gzip 91,274 B / CSS 16,705 B) |
+| 앱 업데이트 E2E | `npm run e2e:update` — **13항목 통과**: 네이티브 플랫폼 모킹 + version.json 라우트 목(1.0.9/code 10) → 상단 배지 · 설정 카드 · 설치 권한 없음 안내+설정 호출 · 권한 허용 후 진행률(0→100%) · `downloadAndInstallApk` URL · 설치 화면 안내 · 같은 버전이면 배지 없음·"최신 버전" |
+| Playwright E2E | **96항목 통과**, 콘솔·페이지 에러 0 (390×844): 기법 목록 6종(1·5분봉), 기본 VWAP, 수동 변경·새로고침 유지, 채널 ON/OFF, 리포트 6기법, 업데이트 카드, 전량 청산 2단계 등 |
+| 배포 페이지 | `npm run e2e:live` — https://hw3238.github.io/fx-scalp-bot/ **7항목 통과**(리포트 v1.0.8 포함), 콘솔 에러 0 |
+| 실계좌 라이브 진단 | `npm run diagnose:live` 드라이런(주문 0건) — 515860831 · 잔고/지분/가용 **12.98 USD** · 레버리지 2e9(무제한) · 포지션 0. GOLD365 0.45 / 1분봉 ATR 0.651(1.45배) / 5분봉 ATR 1.710(3.80배) · BITCOIN 15.00 / 1분봉 ATR 53.87(3.59배) / 5분봉 ATR 123.41(8.23배). 5분봉 모멘텀·VWAP 등 진입 가능(0.01랏), 1분봉 BITCOIN 모멘텀은 비용 가드(4×)로 차단 |
+| Android 빌드 | `compileReleaseJavaWithJavac` 통과 — `FxStrategy`(모멘텀 신호·RSI7·params 14개: armSpreadMult·momentumThreshold), `FxAutoTradeService`(청산 후 같은 루프 재진입·모멘텀 반전 익절·가동선 스프레드 하한), `FxAutoTradePlugin`(업데이트 브리지) |
+| APK (공개) | `fx-scalp-bot-public-v1.0.8.apk` **3,290,863 B** · sha256 `3088f5f980ae3b410334039771e54ecf947cd0f4c0c572869b1cb589695fb94f` · `versionCode 9` / `versionName 1.0.8` · 서명 `CN=FX Scalp` · **토큰 0건**(APK assets 검사) |
+| APK (개인) | `/workspace/downloads/fx-scalp-bot.apk` **3,290,863 B** · sha256 `004ff03b779633854ad34e9ea77d6a256d41d4c9845b1ea2d9e7d3cbab110b83` · `versionCode 9` / `1.0.8` · 토큰 프리셋 1건 포함 · 빌드 후 공개 dist·android assets 복원 확인 |
+| 웹 배포 | `gh-pages` **7c747a9** — `index-Be0tvqd4.js`(282,698 B) · `version.json`(HTTP 200, code 9) · 배포 번들 토큰 0건 |
+| 공개 APK 경로 | https://hw3238.github.io/fx-scalp-bot/releases/fx-scalp-bot-public-v1.0.8.apk (HTTP 200 · `application/vnd.android.package-archive` · 3,290,863 B) |
+
+스크린샷: `docs/screenshots/01-cockpit.png`(무공백 배지·기본 VWAP), `09-strategy-card.png`(기법 6종), `03-settings.png`(앱 업데이트 카드), `10-report-v108.png`(v1.0.8 실측 리포트), `05-live-cockpit.png`(배포 페이지)
+
 ## v1.0.7 — 실계좌 $15.96 진입 차단 수리 · 무제한 레버리지 · 게이트 실측화 · 분봉 ON/OFF (2026-11-28)
 
 | 항목 | 결과 |

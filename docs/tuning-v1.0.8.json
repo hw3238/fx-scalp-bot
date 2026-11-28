@@ -1,0 +1,383 @@
+{
+  "generatedAt": "2026-11-28T07:26:37.207Z",
+  "objective": "scoreOf(승률·손익비·수익률·낙폭) · 무공백(쿨다운 0) · 왕복 스프레드 전액 차감",
+  "grid": {
+    "momentumThreshold": [
+      0.08,
+      0.3,
+      0.6,
+      1
+    ],
+    "minAtrSpread": [
+      1.2,
+      2,
+      3,
+      4
+    ],
+    "armAtr": [
+      0.3,
+      0.5
+    ],
+    "armSpreadMult": [
+      0,
+      1.3
+    ],
+    "trailAtr": [
+      0.14,
+      0.3
+    ],
+    "slAtr": [
+      0.9,
+      1.2
+    ],
+    "stackStepAtr": [
+      0.35,
+      0.7
+    ],
+    "maxHoldBars": {
+      "1m": [
+        20,
+        40
+      ],
+      "5m": [
+        12,
+        24
+      ]
+    }
+  },
+  "pools": {
+    "1m": {
+      "base": {
+        "tpAtr": 0,
+        "slAtr": 0.9,
+        "armAtr": 0.3,
+        "giveBackAtr": 0.14,
+        "maxHoldBars": 20,
+        "minAtrSpread": 1.2,
+        "cooldownBars": 0,
+        "beAtr": 0,
+        "trailAtr": 0.14,
+        "stackStepAtr": 0.35,
+        "stackSpreadMult": 1.5,
+        "legRiskPct": 0.25,
+        "maxCycleLossPct": 1,
+        "armSpreadMult": 1.3,
+        "momentumThreshold": 0.08
+      },
+      "combos": 1024,
+      "profitableCombos": 0,
+      "best": {
+        "params": {
+          "momentumThreshold": 1,
+          "minAtrSpread": 4,
+          "armAtr": 0.5,
+          "armSpreadMult": 0,
+          "trailAtr": 0.14,
+          "slAtr": 1.2,
+          "stackStepAtr": 0.35,
+          "maxHoldBars": 20
+        },
+        "stats": {
+          "id": "m1-momentum-scalp",
+          "trades": 6621,
+          "winRate": 0.526506570004531,
+          "profitFactor": 0.77,
+          "netPct": -203.55,
+          "netUsd": -20354.74,
+          "mddPct": 100.51,
+          "score": 8.69
+        }
+      },
+      "top": [
+        {
+          "params": {
+            "momentumThreshold": 1,
+            "minAtrSpread": 4,
+            "armAtr": 0.5,
+            "armSpreadMult": 0,
+            "trailAtr": 0.14,
+            "slAtr": 1.2,
+            "stackStepAtr": 0.35,
+            "maxHoldBars": 20
+          },
+          "stats": {
+            "id": "m1-momentum-scalp",
+            "trades": 6621,
+            "winRate": 0.526506570004531,
+            "profitFactor": 0.77,
+            "netPct": -203.55,
+            "netUsd": -20354.74,
+            "mddPct": 100.51,
+            "score": 8.69
+          }
+        },
+        {
+          "params": {
+            "momentumThreshold": 1,
+            "minAtrSpread": 4,
+            "armAtr": 0.5,
+            "armSpreadMult": 0,
+            "trailAtr": 0.14,
+            "slAtr": 1.2,
+            "stackStepAtr": 0.35,
+            "maxHoldBars": 40
+          },
+          "stats": {
+            "id": "m1-momentum-scalp",
+            "trades": 6613,
+            "winRate": 0.5269922879177378,
+            "profitFactor": 0.77,
+            "netPct": -206.63,
+            "netUsd": -20663.83,
+            "mddPct": 100.51,
+            "score": 8.69
+          }
+        },
+        {
+          "params": {
+            "momentumThreshold": 1,
+            "minAtrSpread": 4,
+            "armAtr": 0.5,
+            "armSpreadMult": 1.3,
+            "trailAtr": 0.14,
+            "slAtr": 1.2,
+            "stackStepAtr": 0.35,
+            "maxHoldBars": 20
+          },
+          "stats": {
+            "id": "m1-momentum-scalp",
+            "trades": 6621,
+            "winRate": 0.526506570004531,
+            "profitFactor": 0.77,
+            "netPct": -203.55,
+            "netUsd": -20354.74,
+            "mddPct": 100.51,
+            "score": 8.69
+          }
+        },
+        {
+          "params": {
+            "momentumThreshold": 1,
+            "minAtrSpread": 4,
+            "armAtr": 0.5,
+            "armSpreadMult": 1.3,
+            "trailAtr": 0.14,
+            "slAtr": 1.2,
+            "stackStepAtr": 0.35,
+            "maxHoldBars": 40
+          },
+          "stats": {
+            "id": "m1-momentum-scalp",
+            "trades": 6613,
+            "winRate": 0.5269922879177378,
+            "profitFactor": 0.77,
+            "netPct": -206.63,
+            "netUsd": -20663.83,
+            "mddPct": 100.51,
+            "score": 8.69
+          }
+        },
+        {
+          "params": {
+            "momentumThreshold": 1,
+            "minAtrSpread": 4,
+            "armAtr": 0.5,
+            "armSpreadMult": 0,
+            "trailAtr": 0.14,
+            "slAtr": 1.2,
+            "stackStepAtr": 0.7,
+            "maxHoldBars": 40
+          },
+          "stats": {
+            "id": "m1-momentum-scalp",
+            "trades": 6554,
+            "winRate": 0.5201403722917303,
+            "profitFactor": 0.79,
+            "netPct": -183.12,
+            "netUsd": -18312.34,
+            "mddPct": 98.81,
+            "score": 8.51
+          }
+        }
+      ]
+    },
+    "1m_initial": {
+      "params": {
+        "momentumThreshold": 0.08,
+        "minAtrSpread": 1.2,
+        "armAtr": 0.3,
+        "armSpreadMult": 1.3,
+        "trailAtr": 0.14,
+        "slAtr": 0.9,
+        "stackStepAtr": 0.35,
+        "maxHoldBars": 20
+      },
+      "stats": {
+        "id": "m1-momentum-scalp",
+        "trades": 18879,
+        "winRate": 0.43561629323587053,
+        "profitFactor": 0.73,
+        "netPct": -328.4,
+        "netUsd": -32840.12,
+        "mddPct": 104.3,
+        "score": 3.36
+      }
+    },
+    "5m": {
+      "base": {
+        "tpAtr": 0,
+        "slAtr": 1.1,
+        "armAtr": 0.35,
+        "giveBackAtr": 0.18,
+        "maxHoldBars": 12,
+        "minAtrSpread": 2,
+        "cooldownBars": 0,
+        "beAtr": 0,
+        "trailAtr": 0.18,
+        "stackStepAtr": 0.35,
+        "stackSpreadMult": 1.5,
+        "legRiskPct": 0.25,
+        "maxCycleLossPct": 1,
+        "armSpreadMult": 1.3,
+        "momentumThreshold": 0.08
+      },
+      "combos": 1024,
+      "profitableCombos": 0,
+      "best": {
+        "params": {
+          "momentumThreshold": 0.08,
+          "minAtrSpread": 1.2,
+          "armAtr": 0.5,
+          "armSpreadMult": 0,
+          "trailAtr": 0.14,
+          "slAtr": 1.2,
+          "stackStepAtr": 0.7,
+          "maxHoldBars": 24
+        },
+        "stats": {
+          "id": "m5-momentum-scalp",
+          "trades": 2723,
+          "winRate": 0.5141388174807198,
+          "profitFactor": 1.06,
+          "netPct": 22.84,
+          "netUsd": 2284.14,
+          "mddPct": 40.34,
+          "score": 45.19
+        }
+      },
+      "top": [
+        {
+          "params": {
+            "momentumThreshold": 0.08,
+            "minAtrSpread": 1.2,
+            "armAtr": 0.5,
+            "armSpreadMult": 0,
+            "trailAtr": 0.14,
+            "slAtr": 1.2,
+            "stackStepAtr": 0.7,
+            "maxHoldBars": 24
+          },
+          "stats": {
+            "id": "m5-momentum-scalp",
+            "trades": 2723,
+            "winRate": 0.5141388174807198,
+            "profitFactor": 1.06,
+            "netPct": 22.84,
+            "netUsd": 2284.14,
+            "mddPct": 40.34,
+            "score": 45.19
+          }
+        },
+        {
+          "params": {
+            "momentumThreshold": 0.08,
+            "minAtrSpread": 1.2,
+            "armAtr": 0.5,
+            "armSpreadMult": 1.3,
+            "trailAtr": 0.14,
+            "slAtr": 1.2,
+            "stackStepAtr": 0.7,
+            "maxHoldBars": 24
+          },
+          "stats": {
+            "id": "m5-momentum-scalp",
+            "trades": 2716,
+            "winRate": 0.5128865979381443,
+            "profitFactor": 1.05,
+            "netPct": 20.65,
+            "netUsd": 2064.65,
+            "mddPct": 40.35,
+            "score": 43.75
+          }
+        },
+        {
+          "params": {
+            "momentumThreshold": 0.6,
+            "minAtrSpread": 1.2,
+            "armAtr": 0.5,
+            "armSpreadMult": 1.3,
+            "trailAtr": 0.14,
+            "slAtr": 1.2,
+            "stackStepAtr": 0.7,
+            "maxHoldBars": 24
+          },
+          "stats": {
+            "id": "m5-momentum-scalp",
+            "trades": 2563,
+            "winRate": 0.5138509559110418,
+            "profitFactor": 1.05,
+            "netPct": 19.6,
+            "netUsd": 1959.77,
+            "mddPct": 41.41,
+            "score": 43.02
+          }
+        },
+        {
+          "params": {
+            "momentumThreshold": 0.6,
+            "minAtrSpread": 1.2,
+            "armAtr": 0.5,
+            "armSpreadMult": 0,
+            "trailAtr": 0.14,
+            "slAtr": 1.2,
+            "stackStepAtr": 0.7,
+            "maxHoldBars": 24
+          },
+          "stats": {
+            "id": "m5-momentum-scalp",
+            "trades": 2573,
+            "winRate": 0.5145744267392149,
+            "profitFactor": 1.05,
+            "netPct": 19.04,
+            "netUsd": 1903.74,
+            "mddPct": 41.19,
+            "score": 42.74
+          }
+        },
+        {
+          "params": {
+            "momentumThreshold": 1,
+            "minAtrSpread": 1.2,
+            "armAtr": 0.5,
+            "armSpreadMult": 0,
+            "trailAtr": 0.14,
+            "slAtr": 1.2,
+            "stackStepAtr": 0.7,
+            "maxHoldBars": 24
+          },
+          "stats": {
+            "id": "m5-momentum-scalp",
+            "trades": 2440,
+            "winRate": 0.5061475409836066,
+            "profitFactor": 1.05,
+            "netPct": 19.08,
+            "netUsd": 1908.64,
+            "mddPct": 38.57,
+            "score": 42.71
+          }
+        }
+      ]
+    },
+    "5m_initial": null
+  }
+}

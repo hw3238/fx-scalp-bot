@@ -1,7 +1,9 @@
 export type SymbolKey = 'XAUUSD' | 'BTCUSD' | 'EURUSD';
 
 /** 앱 버전 표기 (화면·설정·리포트 공통) */
-export const APP_VERSION = '1.0.7';
+export const APP_VERSION = '1.0.8';
+/** Android versionCode — 인앱 업데이트가 version.json 과 비교하는 값 */
+export const APP_VERSION_CODE = 9;
 
 export type ConnectionState = 'idle' | 'connecting' | 'online' | 'error' | 'unconfigured';
 

@@ -3,6 +3,7 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import './lib/chromium-env.mjs';
 import { chromium, devices } from 'playwright';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
@@ -42,7 +43,7 @@ try {
   });
   const page = await ctx.newPage();
 
-  await page.goto(`${BASE}/?demo=1`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`${BASE}/?demo=1&noupdate=1`, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('[data-testid="equity"]');
   await wait(2000);
   await page.screenshot({ path: path.join(SHOTS, '01-cockpit.png') });
@@ -56,12 +57,22 @@ try {
   await page.mouse.click(195, 60);
   await wait(300);
 
-  await page.goto(`${BASE}/?demo=1&tab=report`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`${BASE}/?demo=1&noupdate=1&tab=report`, { waitUntil: 'domcontentloaded' });
   await wait(1200);
   await page.screenshot({ path: path.join(SHOTS, '02-report.png') });
-  await page.screenshot({ path: path.join(SHOTS, '10-report-v105.png'), fullPage: true });
+  // 리포트 전체는 9,000px 가 넘어 2배 해상도로는 Chromium 텍스처 한계(16384px)를 넘는다 — 1배 해상도로 따로 담는다.
+  const wide = await browser.newContext({ viewport: { width: 390, height: 1400 }, locale: 'ko-KR', timezoneId: 'Asia/Seoul', deviceScaleFactor: 1 });
+  const widePage = await wide.newPage();
+  await widePage.goto(`${BASE}/?demo=1&noupdate=1&tab=report`, { waitUntil: 'domcontentloaded' });
+  await wait(1400);
+  try {
+    await widePage.screenshot({ path: path.join(SHOTS, '10-report-v108.png'), fullPage: true });
+  } catch (e) {
+    console.log('(경고) 리포트 전체 스크린샷 실패:', e.message);
+  }
+  await wide.close();
 
-  await page.goto(`${BASE}/?demo=1&tab=settings`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`${BASE}/?demo=1&noupdate=1&tab=settings`, { waitUntil: 'domcontentloaded' });
   await wait(1200);
   await page.screenshot({ path: path.join(SHOTS, '03-settings.png') });
 

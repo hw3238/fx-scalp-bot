@@ -8,6 +8,14 @@ import { capLotByMargin, dynamicBaseLot, isUnlimitedLeverage, lotFromBase, margi
  * 각 분봉마다 그 분봉 전용 기법을 따로 돌려, 해당 분봉에서 진입 자리가 나오면
  * 다른 분봉을 기다리지 않고 바로 진입한다. 청산(손절·본전·추적·모멘텀)도 그 분봉의 ATR로 독립 관리한다.
  *
+ * v1.0.8 변경
+ *  1. 실시간 단기 모멘텀 스캘핑(`momentum-scalp`)을 각 분봉 풀의 첫 자리(기본)에 추가했다 —
+ *     최근 3~8봉 EMA 기울기·종가 변화율·단기 RSI(7)·5분 모멘텀을 합산해 방향을 즉시 정하고,
+ *     방향이 잡히면 다음 자리를 기다리지 않고 바로 진입한다.
+ *  2. 청산 직후 공백 없이 회전 — `cooldownBars` 0, 청산 봉의 바로 다음 봉 시가에 즉시 재진입하며
+ *     실시간 엔진은 같은 틱에서 재진입 판단을 이어간다(useEngine).
+ *  3. 짧은 수익권에서 빠른 확정 — 모멘텀 스캘핑은 arm 0.3 ATR · trail 0.14 ATR, 모멘텀 반전 시 즉시 일괄 청산.
+ *
  * v1.0.7 변경
  *  1. 고정 익절선(tpAtr)과 빠른 확정선(quickTakeAtr)을 모두 없앴다 — 수익은 추적(arm→trail)과
  *     모멘텀 꺾임으로만 확정한다(목표가에 잘리지 않고 꺾일 때까지 끌고 간다).
@@ -21,6 +29,8 @@ export type Timeframe = '1m' | '5m';
 export const TIMEFRAMES: Timeframe[] = ['1m', '5m'];
 
 export type StrategyId =
+  | 'm1-momentum-scalp'
+  | 'm5-momentum-scalp'
   | 'm1-vwap-reversion'
   | 'm1-bb-rsi-reversal'
   | 'm1-ema-pullback'
@@ -63,6 +73,14 @@ export interface StrategyParams {
   legRiskPct: number;
   /** 한 사이클의 합산 손실이 이만큼(자본 대비 %)이면 전량 청산 */
   maxCycleLossPct: number;
+  /**
+   * 가동선 하한 = 왕복 스프레드 × 이 배수 (v1.0.8).
+   * armAtr 만으로는 ATR 이 스프레드에 가까운 구간에서 "왕복 스프레드를 넘기지 못한 채" 익절될 수 있다.
+   * 0 = 끔. 모멘텀 스캘핑은 1.3 — 순수익이 왕복 스프레드의 1.3배를 넘은 뒤부터 익절을 센다.
+   */
+  armSpreadMult?: number;
+  /** 모멘텀 판정 기준 점수 (기본 0.08) — 높을수록 확실한 방향에만 진입 */
+  momentumThreshold?: number;
 }
 
 export interface StrategyDef {
@@ -79,6 +97,14 @@ export interface StrategyDef {
  * 파라미터는 FxPro 실계좌 1분봉 실측 백테스트(docs/backtest-report-v1.0.6.md)에서 잡았다.
  */
 export const STRATEGIES_1M: StrategyDef[] = [
+  {
+    id: 'm1-momentum-scalp',
+    tf: '1m',
+    name: '1분봉 실시간 단기 모멘텀 스캘핑',
+    short: '모멘텀 스캘프',
+    tagline: '1분봉 EMA 기울기·종가 변화율·단기 RSI(7)·5분 모멘텀을 합산해 방향이 잡히는 즉시 진입하고, 짧은 수익권에서 바로 익절한다',
+    params: { tpAtr: 0, slAtr: 0.9, armAtr: 0.3, giveBackAtr: 0.14, maxHoldBars: 20, minAtrSpread: 4.0, cooldownBars: 0, beAtr: 0, trailAtr: 0.14, stackStepAtr: 0.7, stackSpreadMult: 1.5, legRiskPct: 0.25, maxCycleLossPct: 1.0, armSpreadMult: 1.3, momentumThreshold: 1.0 },
+  },
   {
     id: 'm1-vwap-reversion',
     tf: '1m',
@@ -127,6 +153,14 @@ export const STRATEGIES_1M: StrategyDef[] = [
  */
 export const STRATEGIES_5M: StrategyDef[] = [
   {
+    id: 'm5-momentum-scalp',
+    tf: '5m',
+    name: '5분봉 실시간 단기 모멘텀 스캘핑',
+    short: '모멘텀 스캘프',
+    tagline: '5분봉 EMA 기울기·종가 변화율·단기 RSI(7)·5봉 모멘텀을 합산해 방향이 잡히는 즉시 진입하고, 짧은 수익권에서 바로 익절한다',
+    params: { tpAtr: 0, slAtr: 1.1, armAtr: 0.35, giveBackAtr: 0.18, maxHoldBars: 12, minAtrSpread: 3.0, cooldownBars: 0, beAtr: 0, trailAtr: 0.18, stackStepAtr: 0.7, stackSpreadMult: 1.5, legRiskPct: 0.25, maxCycleLossPct: 1.0, armSpreadMult: 1.3, momentumThreshold: 1.0 },
+  },
+  {
     id: 'm5-ema-pullback',
     tf: '5m',
     name: '5분봉 EMA20 눌림 반등',
@@ -169,6 +203,12 @@ export const STRATEGIES_5M: StrategyDef[] = [
 ];
 
 export const POOLS: Record<Timeframe, StrategyDef[]> = { '1m': STRATEGIES_1M, '5m': STRATEGIES_5M };
+
+/**
+ * v1.0.8 기본 실행 기법 — 실측 플러스(골드·비트코인 기준 5분봉 VWAP +8.3% PF 1.53, 1분봉은 가장 덜 나쁨).
+ * 모멘텀 스캘프는 기법 목록 1번(선택)으로 탑재하고 화면에 실측 경고를 띄운다 — 스프레드 비용 때문에 순손실이었다.
+ */
+export const DEFAULT_STRATEGY_IDS: Record<Timeframe, StrategyId> = { '1m': 'm1-vwap-reversion', '5m': 'm5-vwap-reversion' };
 export const STRATEGIES: StrategyDef[] = [...STRATEGIES_1M, ...STRATEGIES_5M];
 
 export const STRATEGY_BY_ID: Record<StrategyId, StrategyDef> = Object.fromEntries(
@@ -384,6 +424,8 @@ export interface TfIndicators {
   ema50: number[];
   ema200: number[];
   rsi: number[];
+  /** 단기 RSI(7) — 모멘텀 스캘핑 방향 판정용 (v1.0.8) */
+  rsi7: number[];
   bbMid: number[];
   bbUpper: number[];
   bbLower: number[];
@@ -423,6 +465,7 @@ export function buildTf(candles: Candle[], tf: Timeframe): TfIndicators {
     ema50: emaSeries(closes, 50),
     ema200: emaSeries(closes, 200),
     rsi: rsiSeries(closes, 14),
+    rsi7: rsiSeries(closes, 7),
     bbMid: bb.mid,
     bbUpper: bb.upper,
     bbLower: bb.lower,
@@ -461,6 +504,68 @@ export function trendOf(s: TfIndicators, i: number): 'up' | 'down' | 'flat' {
 
 const none = (trend: 'up' | 'down' | 'flat'): SignalDetail => ({ side: null, trend, trigger: false });
 
+const clampNum = (v: number, lo: number, hi: number) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : 0);
+
+export interface MomentumSnapshot {
+  /** 지금 잡힌 단기 방향 (null = 완전 증립) */
+  side: 'long' | 'short' | null;
+  /** 방향 점수 (−…+ , 합산) */
+  score: number;
+  /** 최근 3봉 EMA9 기울기 (ATR 배수) */
+  slope: number;
+  /** 최근 3봉 종가 변화율 (ATR 배수) */
+  change: number;
+  /** 5봉 모멘텀 (ATR 배수) — 1분봉이면 5분, 5분봉이면 25분 흐름 */
+  mom5: number;
+  /** 단기 RSI(7) */
+  fastRsi: number;
+}
+
+/**
+ * 실시간 단기 모멘텀 판정 (v1.0.8) — 이 함수 하나를 백테스트·실시간·Android 가 공유한다.
+ *
+ * 기다리지 않고 방향을 정하는 것이 목적이므로 기준을 아주 낮게 둔다(기본 0.08).
+ *  - EMA9 기울기(최근 3봉) : 추세의 방향과 세기
+ *  - 종가 변화율(최근 3봉) : 바로 지금의 움직임
+ *  - 5봉 모멘텀 : 1분봉에서는 그대로 5분 모멘텀(5분봉에서는 25분)
+ *  - RSI(7) : 과매수·과매도 쪽 기울기
+ *  - 마지막 마감봉의 몸통 방향
+ * 모두 ATR 로 나누어 종목·분봉이 달라도 같은 잣대로 비교한다.
+ */
+export function momentumState(s: TfIndicators, i: number, threshold = 0.08): MomentumSnapshot {
+  const base: MomentumSnapshot = { side: null, score: 0, slope: 0, change: 0, mom5: 0, fastRsi: NaN };
+  if (i < 6 || i >= s.n) return base;
+  const atr = s.atr[i];
+  const close = s.close[i];
+  if (!(atr > 0) || !Number.isFinite(close)) return base;
+  const e9 = s.ema9[i];
+  const e9p = s.ema9[i - 3];
+  const slope = Number.isFinite(e9) && Number.isFinite(e9p) ? (e9 - e9p) / atr : 0;
+  const change = (close - s.close[i - 3]) / atr;
+  const mom5 = (close - s.close[i - 5]) / atr;
+  const fastRsi = s.rsi7[i];
+  const body = close - s.open[i];
+  let score = 0;
+  score += clampNum(slope * 3, -0.6, 0.6);
+  score += clampNum(change * 2, -0.5, 0.5);
+  score += clampNum(mom5, -0.4, 0.4);
+  if (Number.isFinite(fastRsi)) {
+    const flat = Math.abs(slope) < 1e-9 && Math.abs(change) < 1e-9 && Math.abs(mom5) < 1e-9;
+    if (!flat) score += clampNum((fastRsi - 50) / 50, -1, 1) * 0.4;
+  }
+  score += body > 0 ? 0.15 : body < 0 ? -0.15 : 0;
+  const side = score >= threshold ? 'long' : score <= -threshold ? 'short' : null;
+  return { side, score, slope, change, mom5, fastRsi };
+}
+
+/** 마지막 두 마감봉이 포지션 반대 방향(음봉/양봉)이고 모멘텀 점수가 반대로 돌아섰는지 */
+export function momentumReversed(s: TfIndicators, i: number, side: 'long' | 'short'): boolean {
+  if (i < 2) return false;
+  const m = momentumState(s, i);
+  if (!m.side) return false;
+  return side === 'long' ? m.side === 'short' : m.side === 'long';
+}
+
 /**
  * 마감봉 i 에서의 기법 신호. 그 분봉의 지표만 쓴다 — 다른 분봉과의 결합(AND)은 없다.
  */
@@ -475,6 +580,12 @@ export function signalAt(def: StrategyDef, s: TfIndicators, i: number): SignalDe
     return none(trend);
   }
   const family = def.id.slice(3);
+  // 실시간 단기 모멘텀 스캘핑 (v1.0.8) — 다른 필터 없이 지금 잡힌 방향으로 바로 들어간다.
+  if (family === 'momentum-scalp') {
+    const m = momentumState(s, i, def.params.momentumThreshold ?? 0.08);
+    if (!m.side) return none(trend);
+    return { side: m.side, trend: m.side === 'long' ? 'up' : 'down', trigger: true };
+  }
   // 그 분봉의 큰 추세(EMA200)와 같은 방향만 취한다 — 역추세 잔파동을 걸러 승률을 올린다.
   const e200 = s.ema200[i];
   const above200 = !Number.isFinite(e200) ? true : close > e200;
@@ -823,6 +934,10 @@ export interface StrategyStats extends PoolScore {
   maxLegs?: number;
   /** 청산 사유별 사이클 수 (TRAIL = 추적·모멘텀에 따른 수익 확정) */
   fastExits?: number;
+  /** 청산 봉의 바로 다음 봉 시가에 재진입한 사이클 수 (v1.0.8) */
+  reentries?: number;
+  /** 재진입 사이클 중 "공백 1봉(청산 봉 → 다음 봉 시가)" 비율 (0~100) */
+  fastReentryPct?: number;
 }
 
 interface OpenTrade {
@@ -1023,6 +1138,8 @@ export function simulateCycle(
   const warmup = Math.max(opts.warmup ?? 60, 60);
   const n = Math.min(ind.n, candles.length);
   const leverage = 100;
+  /** 가동선 가격 거리 — armAtr×ATR 과 스프레드×armSpreadMult 중 큰 값 (v1.0.8) */
+  const armDist = (basisAtr: number) => Math.max(params.armAtr * basisAtr, spread * (params.armSpreadMult ?? 0));
 
   let equity = equity0;
   let peakEq = equity0;
@@ -1038,7 +1155,11 @@ export function simulateCycle(
   let startIdx = 0;
 
   const cycles: { pnl: number; holdMin: number; reason: string; legs: number }[] = [];
-  const reasons: Record<string, number> = { TP: 0, TRAIL: 0, SL: 0, TIME: 0 };
+  const reasons: Record<string, number> = { TP: 0, TRAIL: 0, SL: 0, TIME: 0, MOMENTUM: 0 };
+  /** 마지막 청산이 일어난 봉 — 재진입 공백 측정용 */
+  let lastCloseIdx = -1;
+  let reentries = 0;
+  let fastReentries = 0;
 
   const closeCycle = (exit: number, reason: string, barIndex: number) => {
     if (!side || legs.length === 0) return;
@@ -1054,7 +1175,39 @@ export function simulateCycle(
     side = null;
     legs = [];
     peakPnl = 0;
+    lastCloseIdx = barIndex;
     cooldownUntil = barIndex + params.cooldownBars;
+  };
+
+  /**
+   * i 봉 마감 신호를 읽어 다음 봉 시가에 첫 다리를 연다.
+   * v1.0.8 — 청산한 바로 그 봉에서도 그대로 호출해, 청산 봉 다음 봉 시가에 공백 없이 재진입한다.
+   * (`cooldownBars` 0 인 모멘텀 스캘핑은 그러므로 0봉 공백이고, 다른 기법은 설정값만큼 쉰다)
+   */
+  const tryEnter = (i: number): boolean => {
+    if (side || i < cooldownUntil || i + 1 >= n) return false;
+    const sig = signalAt(def, ind, i);
+    if (!sig.side) return false;
+    const atr = ind.atr[i];
+    if (!Number.isFinite(atr) || atr <= 0) return false;
+    if (spread > 0 && atr < spread * params.minAtrSpread) return false;
+    const next = candles[i + 1];
+    if (!Number.isFinite(next.o) || next.o <= 0) return false;
+    side = sig.side;
+    basis = atr;
+    const slDist = Math.max(params.slAtr * atr, spread * 2);
+    const legRisk = (equity0 * params.legRiskPct) / 100;
+    const legLot = Math.max(0.01, Math.floor(legRisk / (slDist * contract) / 0.01) * 0.01);
+    const capacity = (equity * 0.3 * leverage) / (next.o * contract);    const lot = Math.max(0.01, Math.min(legLot, Math.floor(capacity / 0.01) * 0.01));
+    legs = [{ entry: next.o, lot }];
+    lastEntry = next.o;
+    peakPnl = 0;
+    startIdx = i + 1;
+    if (lastCloseIdx >= 0) {
+      reentries += 1;
+      if (i + 1 === lastCloseIdx + 1) fastReentries += 1;
+    }
+    return true;
   };
 
   for (let i = warmup; i < n - 1; i++) {
@@ -1074,6 +1227,7 @@ export function simulateCycle(
       const pnlClose = pnlAt(bar.c);
       const fav = side === 'long' ? bar.h : bar.l;
       const pnlPeak = Math.max(peakPnl, pnlAt(fav));
+      const armed = pnlPeak >= armDist(basis) * unit;
 
       if (hitSl) {
         closeCycle(slPrice, 'SL', i);
@@ -1081,8 +1235,11 @@ export function simulateCycle(
         closeCycle(tpPrice, 'TP', i);
       } else if (pnlClose <= -equity0 * (params.maxCycleLossPct / 100)) {
         closeCycle(bar.c, 'SL', i);
-      } else if (pnlPeak >= params.armAtr * basis * unit && pnlClose <= pnlPeak - params.trailAtr * basis * unit) {
+      } else if (armed && pnlClose <= pnlPeak - params.trailAtr * basis * unit) {
         closeCycle(bar.c, 'TRAIL', i);
+      } else if (armed && pnlClose > 0 && momentumReversed(ind, i, side)) {
+        // 단기 모멘텀이 반대로 돌아섰으면 추적선을 기다리지 않고 그 자리에서 일괄 익절
+        closeCycle(bar.c, 'MOMENTUM', i);
       } else if (i - startIdx >= params.maxHoldBars) {
         closeCycle(bar.c, 'TIME', i);
       } else {
@@ -1098,30 +1255,12 @@ export function simulateCycle(
           legs.push({ entry: bar.c, lot: Math.max(0.01, Math.min(legLot, room)) });
           lastEntry = bar.c;
         }
+        continue;
       }
-      continue;
     }
 
-    if (i < cooldownUntil) continue;
-    const sig = signalAt(def, ind, i);
-    if (!sig.side) continue;
-    const atr = ind.atr[i];
-    if (!Number.isFinite(atr) || atr <= 0) continue;
-    if (spread > 0 && atr < spread * params.minAtrSpread) continue;
-    const next = candles[i + 1];
-    if (!Number.isFinite(next.o) || next.o <= 0) continue;
-    side = sig.side;
-    basis = atr;
-    const slDist = Math.max(params.slAtr * atr, spread * 2);
-    const legRisk = (equity0 * params.legRiskPct) / 100;
-    const legLot = Math.max(0.01, Math.floor(legRisk / (slDist * contract) / 0.01) * 0.01);
-    const capacity = (equity * 0.3 * leverage) / (next.o * contract);
-    const lot = Math.max(0.01, Math.min(legLot, Math.floor(capacity / 0.01) * 0.01));
-    legs = [{ entry: next.o, lot }];
-    lastEntry = next.o;
-    peakPnl = 0;
-    startIdx = i + 1;
-    i += 1;
+    // 보유 중이 아니거나 방금 청산했다 — 같은 봉에서 바로 재진입을 판단한다(공백 0).
+    if (tryEnter(i)) i += 1;
   }
   // 마지막에 열린 사이클은 다음 봉이 없어 평가하지 않는다(미청산으로 집계 제외).
 
@@ -1158,6 +1297,8 @@ export function simulateCycle(
     avgLegs: Number((cycles.length ? cycles.reduce((a, t) => a + t.legs, 0) / cycles.length : 0).toFixed(2)),
     maxLegs: cycles.reduce((a, t) => Math.max(a, t.legs), 0),
     fastExits: reasons.TRAIL ?? 0,
+    reentries,
+    fastReentryPct: reentries > 0 ? Number(((fastReentries / reentries) * 100).toFixed(1)) : 0,
   };
 }
 

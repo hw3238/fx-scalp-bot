@@ -1,5 +1,5 @@
 import v105 from '../data/backtest-v105.json';
-import v107 from '../data/backtest-v107.json';
+import v108 from '../data/backtest-v108.json';
 import { POOLS, STRATEGY_BY_ID, TIMEFRAMES, type PoolScore, type StrategyId, type SwitchRecord, type Timeframe } from '../lib/strategies';
 import { timeHM } from '../lib/format';
 import { APP_VERSION } from '../lib/types';
@@ -28,7 +28,7 @@ interface SymbolRowV106 {
   maxLegs?: number;
   reasons: Record<string, number>;
 }
-const v106Data = v107 as unknown as {
+const v106Data = v108 as unknown as {
   generatedAt: string;
   window: { from: string; to: string };
   datasets: { symbol: string; brokerSymbol: string; spread: number; m1: number; m5: number }[];
@@ -57,7 +57,7 @@ export function Report({ channels }: Props) {
       <div className="fade-in">
         <div className="card">
           <span className="badge">현재 엔진 · v{APP_VERSION}</span>
-          <h3 style={{ marginTop: 10 }}>1분봉 · 5분봉 독립 진입 · 다수 포지션 연속 진입 · 수익 추적 청산</h3>
+          <h3 style={{ marginTop: 10 }}>무공백 연속 회전 · 1분봉·5분봉 독립 진입 · 짧은 수익권 빠른 익절</h3>
           <p className="note" style={{ marginBottom: 0 }}>
             1분봉 채널과 5분봉 채널이 서로의 방향을 보지 않고 각자의 고승률 기법으로 진입합니다. 진입 뒤 가격이 간격만큼
             움직일 때마다 다리를 계속 쌓고(개수 상한 없음 · 가용 마진 한도), 수익은 고정 목표로 자르지 않고 최고 수익 대비 되돌림(추적)이나
@@ -243,8 +243,9 @@ export function Report({ channels }: Props) {
             </div>
           ))}
           <p className="note">
-            v1.0.5는 5분봉 방향 필터와 1분봉 트리거가 동시에 맞아야 진입했습니다. v1.0.6은 그 결합을 없애고 각 분봉이 자기
-            기법으로 독립 진입했으며, v1.0.7은 고정 익절·빠른 확정선을 없애고 변동성 게이트를 실측(1분봉 1.2 · 5분봉 2.0)에 맞췄습니다.
+            v1.0.8은 청산 직후 `return`·3.5초 진입 잠금·쿨다운을 없애 포지션이 닫히면 같은 틱에서 바로 다음 신호로 다시 들어갑니다.
+            실시간 단기 모멘텀 스캘프를 기법 목록 1번에 탑재했지만, 실측에서 스프레드 비용을 넘지 못해(1분봉 −179% · 5분봉 −34%)
+            기본값은 실측 플러스인 VWAP 회귀(5분봉 +8.3% · 손익비 1.53)로 두었습니다.
           </p>
         </details>
 

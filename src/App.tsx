@@ -8,6 +8,7 @@ import { usePersistentState, useDemoHistory } from './lib/demo';
 import { DEFAULT_ACCOUNT, DEFAULT_SETTINGS, tfOn, type AppSettings, type HistoryEntry, type LogEntry, type SymbolKey } from './lib/types';
 import { migrateSettings, resolveBrokerSymbols, SYMBOL_KEYS } from './lib/symbols';
 import { startNativeService, stopNativeService } from './lib/native';
+import { useApkUpdate, useUpdateCheck } from './lib/useUpdate';
 
 declare const __FX_PRESET_TOKEN__: string;
 
@@ -48,6 +49,8 @@ export default function App() {
   }, [setHistory]);
 
   const engine = useEngine(settings, onLog, onBasketClosed);
+  const update = useUpdateCheck();
+  const apk = useApkUpdate();
 
   // 데모 프리셋 (스크린샷·검증용)
   useEffect(() => {
@@ -178,6 +181,8 @@ export default function App() {
           onCloseBasket={engine.closeOne}
           onGoSettings={() => setTab('settings')}
           onOpenAccounts={() => setAccountsOpen(true)}
+          update={update.state}
+          onOpenUpdate={() => setTab('settings')}
           notify={notify}
         />
       )}
@@ -194,6 +199,8 @@ export default function App() {
           logs={logs}
           notify={notify}
           onToggleAuto={setAutoTrade}
+          update={update}
+          apk={apk}
         />
       )}
 

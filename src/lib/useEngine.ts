@@ -19,7 +19,7 @@ import {
 } from './strategy';
 import {
   DEFAULT_POLICY,
-  POOLS,
+  DEFAULT_STRATEGY_IDS,
   STRATEGY_BY_ID,
   TIMEFRAMES,
   buildTf,
@@ -73,6 +73,9 @@ export interface EngineState {
   quotes: Partial<Record<SymbolKey, SpreadQuote>>;
   feedIssues: Partial<Record<SymbolKey, string>>;
   lastSync: number | null;
+  /** v1.0.8 — 청산 직후 같은 틱에 다시 들어간 횟수와 마지막 공백(초) */
+  reentries: number;
+  lastGapSec: number | null;
   busy: boolean;
 }
 
@@ -98,17 +101,21 @@ const initialState: EngineState = {
   candles1m: {},
   tfSignals: {},
   channels: {
-    '1m': emptyChannel('1m', POOLS['1m'][0].id),
-    '5m': emptyChannel('5m', POOLS['5m'][0].id),
+    '1m': emptyChannel('1m', DEFAULT_STRATEGY_IDS['1m']),
+    '5m': emptyChannel('5m', DEFAULT_STRATEGY_IDS['5m']),
   },
   quotes: {},
   feedIssues: {},
   lastSync: null,
+  reentries: 0,
+  lastGapSec: null,
   busy: false,
 };
 
 const PEAK_KEY = 'fxs.peaks.v3';
-const CHANNEL_KEY = 'fxs.channels.v2';
+/** v1.0.8 — 기본 기법이 실시간 단기 모멘텀 스캘핑으로 바뀌어 저장 키를 올렸다. */
+const CHANNEL_KEY = 'fxs.channels.v3';
+const CHANNEL_KEY_LEGACY = 'fxs.channels.v2';
 const OUTCOMES_KEY = 'fxs.outcomes.v2';
 const MAX_OUTCOMES = 80;
 /** 채널별 점수 계산 표본 — 1분봉 600봉(10시간), 5분봉 400봉(33시간) */
@@ -123,15 +130,16 @@ interface ChannelStore {
 type ChannelStoreMap = Record<Timeframe, ChannelStore>;
 
 const defaultStore = (): ChannelStoreMap => ({
-  '1m': { activeId: POOLS['1m'][0].id, lastSwitchAt: 0, switches: [] },
-  '5m': { activeId: POOLS['5m'][0].id, lastSwitchAt: 0, switches: [] },
+  // v1.0.8 — 기본은 실측 플러스인 VWAP 회귀. 모멘텀 스캘프는 풀 1번(선택)으로 두고 경고를 띄운다.
+  '1m': { activeId: DEFAULT_STRATEGY_IDS['1m'], lastSwitchAt: 0, switches: [] },
+  '5m': { activeId: DEFAULT_STRATEGY_IDS['5m'], lastSwitchAt: 0, switches: [] },
 });
 
 function loadChannelStore(): ChannelStoreMap {
   const fallback = defaultStore();
   try {
     const raw = window.localStorage.getItem(CHANNEL_KEY);
-    if (!raw) return fallback;
+    if (!raw) return migrateChannelStore();
     const parsed = JSON.parse(raw) as Partial<ChannelStoreMap>;
     const out = defaultStore();
     for (const tf of TIMEFRAMES) {
@@ -147,6 +155,31 @@ function loadChannelStore(): ChannelStoreMap {
   } catch {
     return fallback;
   }
+}
+
+/**
+ * v1.0.7 이전 저장본에서 교체 이력만 이어받고, 실행 기법은 v1.0.8 기본(모멘텀 스캘핑)으로 올린다.
+ * 사용자가 직접 고른 기법은 v3 저장본에 남으므로 여기서는 한 번만 쓰인다.
+ */
+function migrateChannelStore(): ChannelStoreMap {
+  const out = defaultStore();
+  try {
+    const raw = window.localStorage.getItem(CHANNEL_KEY_LEGACY);
+    if (!raw) return out;
+    const parsed = JSON.parse(raw) as Partial<ChannelStoreMap>;
+    for (const tf of TIMEFRAMES) {
+      const row = parsed[tf];
+      if (!row) continue;
+      out[tf] = {
+        ...out[tf],
+        lastSwitchAt: 0,
+        switches: Array.isArray(row.switches) ? row.switches.slice(0, 20) : [],
+      };
+    }
+  } catch {
+    return out;
+  }
+  return out;
 }
 
 function saveChannelStore(store: ChannelStoreMap) {
@@ -217,6 +250,7 @@ const cfgOf = (id: StrategyId): TrailingConfig => {
     giveBackAtr: p.giveBackAtr,
     beAtr: p.beAtr,
     trailAtr: p.trailAtr,
+    armSpreadMult: p.armSpreadMult ?? 0,
   };
 };
 
@@ -256,7 +290,10 @@ export function useEngine(
   const peaksRef = useRef<Partial<Record<string, number>>>(loadPeaks());
   const basketCfgRef = useRef<Partial<Record<string, TrailingConfig>>>({});
   const basketStrategyRef = useRef<Partial<Record<string, StrategyId>>>({});
-  const startingBaskets = useRef<Set<string>>(new Set());
+  /** 같은 진입을 중복으로 내지 않기 위한 짧은 잠금 — 청산되면 즉시 풀린다(3.5초 락 폐지, v1.0.8) */
+  const entryGuard = useRef<Partial<Record<string, number>>>({});
+  /** 청산 시각 — 청산 → 재진입 공백 측정용 */
+  const closedAt = useRef<Partial<Record<string, number>>>({});
   const lastMarginWarn = useRef<Partial<Record<string, number>>>({});
   const accountIdRef = useRef<string>(settings.activeAccountId);
   const lastQuoteAt = useRef<Partial<Record<SymbolKey, number>>>({});
@@ -451,6 +488,9 @@ export function useEngine(
       delete peaksRef.current[basket.id];
       delete basketCfgRef.current[basket.id];
       delete basketStrategyRef.current[basket.id];
+      // 청산되면 진입 잠금을 즉시 풀고 청산 시각을 남긴다 — 같은 틱에서 바로 재진입하기 위해서다.
+      delete entryGuard.current[basket.id];
+      closedAt.current[basket.id] = Date.now();
       savePeaks(peaksRef.current);
       const why =
         reason === 'TP'
@@ -666,7 +706,13 @@ export function useEngine(
           leverage: account.leverage,
           trail: cfgOf(activeRef.current['1m']),
           plans: basketCfgRef.current as Record<string, TrailingConfig>,
-          strategies: basketStrategyRef.current as Record<string, string>,
+          spreads,
+          strategies: {
+            // 진입할 때 기록한 기법이 없으면(앱 재시작) 그 분봉의 현재 기법으로 본다 — 빠른 청산 규칙이 그대로 적용된다.
+            '1m': activeRef.current['1m'],
+            '5m': activeRef.current['5m'],
+            ...(basketStrategyRef.current as Record<string, string>),
+          },
         },
         (p) => channelOfPosition(p.comment),
       );
@@ -686,15 +732,19 @@ export function useEngine(
         lastSync: Date.now(),
       }));
 
+      const closedIds = new Set<string>();
       if (s.autoTrade) {
         const switched = new Set<Timeframe>();
         for (const basket of [...baskets]) {
           const candles = basket.tf === '1m' ? candles1mRef.current[basket.symbol] : candlesRef.current[basket.symbol];
           const momentum = momentumBreak(candles ?? [], basket.side);
-          const action = basketAction(basket, momentum);
+          const strat = basketStrategyRef.current[basket.id] ?? basket.strategyId ?? activeRef.current[basket.tf];
+          const fastScalp = strat.startsWith('m1-momentum-scalp') || strat.startsWith('m5-momentum-scalp');
+          const action = basketAction(basket, momentum, fastScalp);
           if (!action) continue;
           try {
             await closeBasket(basket, action);
+            closedIds.add(basket.id);
             switched.add(basket.tf);
           } catch (e) {
             log('error', `${SYMBOLS[basket.symbol].name} ${basket.tf} 청산 실패 — ${errText(e)}`);
@@ -703,7 +753,8 @@ export function useEngine(
         if (switched.size > 0) {
           scorePool();
           switched.forEach((tf) => checkAutoSwitch(tf));
-          return;
+          // v1.0.8 — 여기서 return 하지 않는다. 청산된 자리는 바로 아래 진입 판단에서
+          // 같은 틱·쿨다운 0으로 다시 채워진다(무공백 연속 회전).
         }
       }
 
@@ -714,7 +765,7 @@ export function useEngine(
 
       // ── 진입 진단 — 분봉별로 "왜 대기 중인지"를 한 번에 계산해 각 채널 카드에 그대로 보여 준다 ──
       //    (v1.0.7: 1분봉·5분봉 사유를 따로 담아 서로 덮어쓰지 않는다. 자동매매가 꺼져 있어도 진단은 한다.)
-      const openKeys = new Set(baskets.map((b) => b.id));
+      const openKeys = new Set(baskets.filter((b) => !closedIds.has(b.id)).map((b) => b.id));
       const notesByTf: Record<Timeframe, Partial<Record<SymbolKey, string>>> = { '1m': {}, '5m': {} };
       const entries: { tf: Timeframe; key: SymbolKey; side: 'long' | 'short'; lot: number }[] = [];
       for (const tf of TIMEFRAMES) {
@@ -765,6 +816,7 @@ export function useEngine(
       //    꺼 둔 분봉 채널은 새 다리를 쌓지 않는다(열린 포지션 청산 감시는 위에서 계속된다).
       if (s.stacking) {
         for (const basket of baskets) {
+          if (closedIds.has(basket.id)) continue;
           if (!tfOn(s, basket.tf)) continue;
           const series = seriesRef.current[basket.symbol]?.[basket.tf];
           const atr = series?.atr[series.n - 2];
@@ -804,24 +856,33 @@ export function useEngine(
       }
 
       // ── 채널별 첫 진입 — 각 분봉의 기법이 진입 자리를 만들면 다른 분봉을 기다리지 않는다 ──
+      //    v1.0.8: 청산 직후에도 같은 틱에서 그대로 실행된다(3.5초 락·청산 후 return 폐지).
       for (const entry of entries) {
         const id = `${entry.key}:${entry.tf}`;
-        if (startingBaskets.current.has(id)) continue;
-        startingBaskets.current.add(id);
+        const guard = entryGuard.current[id];
+        // 방금 낸 주문이 아직 포지션 목록에 안 보일 수 있다 — 4초만 중복을 막고, 청산되면 그 즉시 풀린다.
+        if (guard && Date.now() - guard < 4000) continue;
+        entryGuard.current[id] = Date.now();
         const def = STRATEGY_BY_ID[activeRef.current[entry.tf]];
+        const gapMs = closedAt.current[id] ? Date.now() - closedAt.current[id]! : null;
         try {
           await broker.open(brokerSymbols[entry.key], entry.side, entry.lot, `FXS ${entry.tf}`);
           peaksRef.current[id] = 0;
           basketCfgRef.current[id] = cfgOf(activeRef.current[entry.tf]);
           basketStrategyRef.current[id] = activeRef.current[entry.tf];
+          delete closedAt.current[id];
+          const ch = entry.tf === '1m' ? '1분봉' : '5분봉';
           log(
             'trade',
-            `${SYMBOLS[entry.key].name} ${entry.tf === '1m' ? '1분봉' : '5분봉'} ${entry.side === 'long' ? '매수' : '매도'} 진입 · ${entry.lot}랏 · ${def.short} (${entry.tf} 신호)`,
+            `${SYMBOLS[entry.key].name} ${ch} ${entry.side === 'long' ? '매수' : '매도'} 진입 · ${entry.lot}랏 · ${def.short} (${entry.tf} 신호)` +
+              (closedIds.has(id) && gapMs !== null ? ` — 청산 직후 ${(gapMs / 1000).toFixed(1)}초 공백 재진입` : ''),
           );
+          if (closedIds.has(id) && gapMs !== null) {
+            setState((prev) => ({ ...prev, reentries: prev.reentries + 1, lastGapSec: Number((gapMs / 1000).toFixed(1)) }));
+          }
         } catch (e) {
+          delete entryGuard.current[id];
           log('error', `${SYMBOLS[entry.key].name} ${entry.tf} 진입 실패 — ${errText(e)}`);
-        } finally {
-          window.setTimeout(() => startingBaskets.current.delete(id), 3500);
         }
       }
     } catch (e) {

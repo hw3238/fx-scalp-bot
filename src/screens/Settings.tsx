@@ -5,6 +5,8 @@ import type { useEngine } from '../lib/useEngine';
 import { checkSymbol, fetchAccount, MetaApiError } from '../lib/metaapi';
 import { legacySymbolWarnings, resolveBrokerSymbols, spreadText, SYMBOL_KEYS } from '../lib/symbols';
 import { money, signedMoney, timeHM, holdMinutes } from '../lib/format';
+import type { useUpdateCheck, useApkUpdate } from '../lib/useUpdate';
+import { APP_VERSION } from '../lib/types';
 
 interface Props {
   settings: AppSettings;
@@ -15,12 +17,14 @@ interface Props {
   logs: LogEntry[];
   notify: (text: string, error?: boolean) => void;
   onToggleAuto: (on: boolean) => void;
+  update?: ReturnType<typeof useUpdateCheck>;
+  apk?: ReturnType<typeof useApkUpdate>;
 }
 
 const REGIONS = ['london', 'new-york', 'singapore'];
 const reasonLabel: Record<HistoryEntry['reason'], string> = { TP: '익절', TRAIL: '트레일링 청산', MOMENTUM: '모멘텀 청산', SL: '손절 한도', MANUAL: '수동 청산', TIME: '시간 청산' };
 
-export function Settings({ settings, onChange, onToggleTf, engine, history, logs, notify, onToggleAuto }: Props) {
+export function Settings({ settings, onChange, onToggleTf, engine, history, logs, notify, onToggleAuto, update, apk }: Props) {
   const [showToken, setShowToken] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null);
@@ -78,6 +82,8 @@ export function Settings({ settings, onChange, onToggleTf, engine, history, logs
   };
 
   const legacyNames = legacySymbolWarnings(settings);
+  const updateState = update?.state;
+  const remote = updateState?.status === 'available' ? updateState.remote : null;
   const fixLegacy = () => {
     const next = { ...settings.symbolMap };
     for (const row of legacyNames) next[row.key] = row.fix;
@@ -199,6 +205,68 @@ export function Settings({ settings, onChange, onToggleTf, engine, history, logs
           )}
         </div>
 
+        <div className="section-title">앱 업데이트</div>
+        <div className="card" data-testid="update-card">
+          <div className="row" style={{ paddingTop: 0 }}>
+            <div className="row-main">
+              <b>설치 버전 v{update?.installed.version ?? APP_VERSION}</b>
+              <span className="num">
+                코드 {update?.installed.versionCode ?? 9} · 웹 번들 v{APP_VERSION}
+                {update?.checkedAt ? ` · ${timeHM(update.checkedAt)} 확인` : ''}
+              </span>
+            </div>
+            <button
+              className="ghost-btn small"
+              type="button"
+              data-testid="update-check"
+              disabled={update?.state.status === 'checking'}
+              onClick={() => void update?.check()}
+            >
+              {update?.state.status === 'checking' ? '확인 중…' : '업데이트 확인'}
+            </button>
+          </div>
+          <div className={`status-box ${remote ? 'ok' : updateState?.status === 'error' ? 'err' : 'ok'}`} data-testid="update-result">
+            {remote
+              ? `새 버전 v${remote.version} (코드 ${remote.versionCode})이 나왔습니다. ${remote.notes ?? ''}`
+              : updateState?.status === 'latest'
+                ? `최신 버전입니다 (v${updateState.current}).`
+                : updateState?.status === 'error'
+                  ? updateState.note
+                  : updateState?.status === 'checking'
+                    ? '배포된 version.json 을 확인하는 중…'
+                    : '버튼을 누르면 배포된 최신 버전과 비교합니다.'}
+          </div>
+          {remote && (
+            <>
+              <button
+                className="primary-btn"
+                type="button"
+                data-testid="update-install"
+                disabled={apk?.state.phase === 'downloading'}
+                onClick={() => void apk?.start(remote.apkUrl)}
+              >
+                {apk?.state.phase === 'downloading'
+                  ? `APK 내려받는 중 ${apk.state.pct}%`
+                  : `앱 내 바로 업데이트 (v${remote.version})`}
+              </button>
+              {apk?.state.phase === 'downloading' && (
+                <div className="bar" style={{ marginTop: 10 }} data-testid="update-progress">
+                  <i style={{ width: `${apk.state.pct}%` }} />
+                </div>
+              )}
+            </>
+          )}
+          {apk && apk.state.phase !== 'idle' && apk.state.phase !== 'downloading' && (
+            <div className={`status-box ${apk.state.phase === 'error' ? 'err' : 'ok'}`} data-testid="update-note" style={{ marginTop: 10 }}>
+              {apk.state.note}
+            </div>
+          )}
+          <div className="hint">
+            업데이트해도 이 기기의 토큰·계좌·기법 설정은 그대로 남습니다. 공개 APK에는 토큰이 들어 있지 않습니다.
+            Android 8.0 이상은 첫 설치 때 "앱 설치 허용"을 한 번 켜야 합니다.
+          </div>
+        </div>
+
         <div className="section-title">연결</div>
         <div className="card">
           <div className="field">
@@ -311,9 +379,10 @@ export function Settings({ settings, onChange, onToggleTf, engine, history, logs
             </button>
           </div>
           <div className="hint">
-            v1.0.7은 다수 포지션 연속 진입이 기본입니다. 다리를 쌓을수록 평균 단가가 움직이므로, 수익은 고정 목표로 자르지 않고 최고 수익 대비
-            되돌림(추적)이나 모멘텀 꺾임에서 전량 청산합니다. 무제한 레버리지 계좌에서도 랏은 잔고에 비례해 늘어나며(1단 명목 ≈ 잔고의 2.7배),
-            가용 증거금이 허용하는 만큼만 쌓습니다.
+            v1.0.8은 다수 포지션 연속 진입이 기본입니다. 다리를 쌓을수록 평균 단가가 움직이므로 수익은 고정 목표로 자르지 않고,
+            짧은 수익권(가동 0.3 ATR · 추적 0.14 ATR)에 닿거나 단기 모멘텀이 반대로 돌아서면 그 자리에서 일괄 청산하고
+            같은 틱에서 다시 다음 모멘텀으로 들어갑니다(쿨다운 0초). 무제한 레버리지 계좌에서도 랏은 잔고에 비례해 늘어나며
+            (1단 명목 ≈ 잔고의 2.7배), 가용 증거금이 허용하는 만큼만 쌓습니다.
           </div>
         </div>
 
@@ -452,7 +521,7 @@ export function Settings({ settings, onChange, onToggleTf, engine, history, logs
         </details>
 
         <div className="inline-note" style={{ marginTop: 20, justifyContent: 'center' }}>
-          스캘프 FX 1.0.7 · MetaApi REST · FxPro-MT5(515860831) · GOLD·BITCOIN 실측 스프레드 · 1분봉·5분봉 독립 진입 · 다수 포지션 연속 진입 · 무제한 레버리지 반영
+          스캘프 FX {APP_VERSION} · MetaApi REST · FxPro-MT5(515860831) · GOLD·BITCOIN 실측 스프레드 · 1분봉·5분봉 독립 진입 · 무공백 연속 모멘텀 스캘핑 · 인앱 APK 업데이트
         </div>
       </div>
     </>

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /** 배포된 GitHub Pages 라이브 페이지 검증 */
 import path from 'node:path';
+import './lib/chromium-env.mjs';
 import { chromium, devices } from 'playwright';
 
 const BASE = process.env.LIVE_URL || 'https://hw3238.github.io/fx-scalp-bot/';
@@ -37,12 +38,12 @@ try {
   const equity = await page.getByTestId('equity').innerText();
   check('자산 표시', /\$/.test(equity), equity);
 
-  await page.getByRole('button', { name: /전략 리포트/ }).click();
+  await page.getByRole('button', { name: /전략 리포트/ }).evaluate((el) => el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window })));
   await wait(600);
   const reportText = await page.locator('.app').innerText();
-  check('리포트 전환', reportText.includes('전용 풀') && reportText.includes('1.0.7'), reportText.slice(0, 120));
+  check('리포트 전환', reportText.includes('전용 풀') && reportText.includes('1.0.8'), reportText.slice(0, 120));
 
-  await page.getByRole('button', { name: /설정/ }).click();
+  await page.getByRole('button', { name: /설정/ }).evaluate((el) => el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window })));
   await wait(500);
   check('설정 전환', await page.locator('#token').isVisible());
 
