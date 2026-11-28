@@ -1,5 +1,30 @@
 # 검증 기록
 
+## v1.0.6 — 1분봉·5분봉 독립 진입 · 다수 포지션 연속 진입 + 빠른 수익 청산 (2026-11-28)
+
+| 항목 | 결과 |
+|---|---|
+| 캔들 수집 | FxPro-MT5(515860831) **1분봉 19,981봉 × 4심볼**(GOLD 11-09~11-27 · GOLD365 10-10~11-28 · BITCOIN 11-14~11-28 · EURUSD 11-10~11-27) + **5분봉 2,998봉 × 4심볼**. `data/fxpro-1m·fxpro-5m`(git 제외) |
+| 채널 독립 | 1분봉·5분봉 결합(AND) 제거. 1분봉 기법은 5분봉이 바뀌어도 성적이 동일하고, 5분봉 기법은 1분봉이 바뀌어도 동일함을 엔진 검증으로 확인(독립성 2항목) |
+| 다수 진입 + 빠른 청산 | 신호 뒤 `max(간격×ATR, 스프레드×2.0)` 마다 다리 추가(개수 상한 없음, 가용 마진 한도) · 합산 수익이 빠른 확정선/추적선에 닿으면 전량 청산 · 사이클 손실 자본 1.0% 상한. 1분봉 VWAP 평균 2.51단·최대 9단 |
+| 1분봉 풀 백테스트 (4종목) | VWAP 회귀 **583회 52.7% PF 1.06 +6.63%**(MDD 13.36%) · Donchian 돌파 **308회 46.8% PF 1.15 +8.01%** · 볼린저+RSI 187회 49.7% +0.54% · 슈퍼트렌드 91회 48.4% +0.08% · EMA 눌림 311회 54.3% −0.72% (`docs/backtest-report-v1.0.6.md`) |
+| 5분봉 풀 백테스트 (4종목) | EMA 눌림 **138회 53.6% PF 1.48 +10.48%** · VWAP 회귀 **171회 65.5% PF 1.10 +1.46%** · 볼린저+RSI **127회 62.2% PF 1.08 +1.00%** · Donchian **224회 52.2% PF 1.27 +5.04%** · 슈퍼트렌드 77회 51.9% −1.05% |
+| 골드·비트코인만 (앱 기본 활성) | 1분봉 VWAP **541회 53.2% PF 1.10 +10.92%** · 돌파 299회 47.8% PF 1.18 +9.41% / 5분봉 EMA **131회 55.0% PF 1.47 +9.64%** · 돌파 209회 52.2% PF 1.29 +5.28% · VWAP 151회 64.9% PF 1.17 +2.10% |
+| 구간외(OOS) 70/30 | 1분봉 VWAP 51.8%→**55.1%**(PF 1.03→1.13, +4.0%) · Donchian 48.4%→44.1%(PF 1.05→1.21, +1.18%) · 5분봉 VWAP 68.7%→58.8%(PF 1.21→1.13) · Donchian 52.3%→52.5%(PF 1.20→1.57) · 볼린저 61.8%→64.7% · 슈퍼트렌드·EMA 눌림 일부는 검증 구간에서 약세 |
+| 파라미터 탐색 | 540조합 × 10기법(TP/SL 10쌍 × 간격 3 × 변동성 게이트 3 × 추적 3 × 손실상한 2) 학습/검증 그리드 → `docs/tuning-v1.0.6.json`. 1분봉 VWAP은 상위 조합 중 표본 2배·승률 우위인 tp 3.0/sl 1.5/간격 0.5/게이트 4 조합 채택 |
+| 엔진 단위 검증 | `npm run check:engine` — **170항목 전부 통과** (분봉별 지표·독립성·다수 진입 시뮬레이션·빠른 확정 청산·채널별 판정/교체·가상 데모 두 채널 분리·포지션 단위 청산) |
+| 타입·번들 | `tsc -b` 오류 0 · `vite build` 성공 (JS 254.53 kB / gzip 84.27 kB, CSS 15.65 kB) |
+| Playwright E2E | **80항목 통과**, 콘솔 에러 0 (390×844) — 1분봉·5분봉 카드 분리, 각 5종 목록·수동 변경이 다른 채널에 영향 없음, 새로고침 후 유지, 종목 1m/5m 신호 칩, 묶음 배지, 리포트 1분봉/5분봉 풀·OOS·교체 카드, 설정 다수 진입 기본 켜짐 |
+| 실계좌 라이브 | `node scripts/live-real-check.mjs` — **27항목 통과**: 실계좌 515860831, GOLD365 $0.45·BITCOIN $15.00·EURUSD 0.00007, 두 채널 신호 칩, 채널별 활성 기법, `historical-market-data` 1m·5m 200, `current-candles/1m·5m` 200, 4xx/5xx 0건, 시세 실패 로그 0건 (`docs/screenshots/08-live-real-account.png`) |
+| Android | `FxStrategy.java` 분봉별 Series(자기 분봉 지표만)·다수 진입+빠른 청산 점수·채널별 판정 · `FxAutoTradeService` 8초마다 두 채널 독립 진입/청산/교체(`FXS 1m`/`FXS 5m` 코멘트) · `FxApi` 포지션 ID 단위 청산 · `compileReleaseJavaWithJavac` 통과 |
+| 공개 APK 토큰 | 없음 (번들 토큰 문자열 0건, APK 내 assets 검사) |
+| APK | `fx-scalp-bot-public-v1.0.6.apk` (3,282,671 bytes · sha256 `6ceb86cdff160a27d73b8d902923ef014f5b8f31a7677ad019d9afff0e2fd85b`) · `versionCode 7` / `versionName 1.0.6` · 서명 `CN=FX Scalp`(v1.0.0~v1.0.5와 동일 인증서) |
+| 개인 APK | `/workspace/downloads/fx-scalp-bot.apk` — 토큰 프리셋 포함(sha256 `a1e4c443dc7499b04f8d2d781d646aac94dd970e2a238cbf084b9d8a72f6e904` · 3,282,671 bytes · `versionCode 7` / `1.0.6`) |
+| 웹 배포 | https://hw3238.github.io/fx-scalp-bot/ — `gh-pages` `46c9c8f`, `index-yY4Hpz1l.js`(261,389 bytes) 서빙 · 배포 번들 토큰 0건 |
+| 공개 APK 경로 | https://hw3238.github.io/fx-scalp-bot/releases/fx-scalp-bot-public-v1.0.6.apk (`gh-pages` `fd918ad`) |
+
+스크린샷: `docs/screenshots/01-cockpit.png`(1분봉·5분봉 카드·종목 신호 칩), `01-cockpit-full.png`, `10-report-v106.png`(1분봉·5분봉 풀·OOS·교체), `08-live-real-account.png`
+
 ## v1.0.5 — 1분봉·5분봉 멀티타임프레임 · 고승률 기법 자동 교체 (2026-11-28)
 
 | 항목 | 결과 |
