@@ -16,9 +16,9 @@
 | 실계좌 라이브 | `node scripts/live-real-check.mjs` — **26항목 통과**: GOLD·BITCOIN·EURUSD 1분봉/5분봉 상태, 활성 기법(볼린저+RSI 반전), 자동 교체 조건, `historical-market-data` 1m·5m 200, `current-candles/1m·5m` 200, 4xx/5xx 0건, 시세 실패 로그 0건 (`docs/screenshots/08-live-real-account.png`) |
 | Android | `FxApi.candles(symbol, timeframe, limit)` 로 1m/5m 조회 · `FxStrategy.java`(기법 5종·신호·백테스트 점수·판정) 신규 · `FxAutoTradeService` 가 8초마다 1m+5m으로 진입/청산/자동 교체 · 플러그인이 실행 기법을 서비스에 전달. JVM 하네스로 기법 신호·점수·판정 계산 확인 |
 | 공개 APK 토큰 | 없음 (bundled js 토큰 문자열 0건) |
-| APK | `fx-scalp-bot-public-v1.0.5.apk` (3,278,575 bytes · sha256 `6ab67f5f…b6b3cdea`) · `versionCode 6` / `versionName 1.0.5` · 서명 `CN=FX Scalp` (v1.0.0~v1.0.4와 동일 인증서) |
-| 개인 APK | `/workspace/downloads/fx-scalp-bot.apk` — 토큰 프리셋 1건(sha256 `3124d047…6cae41f` · 3,278,575 bytes · `versionCode 6` / `1.0.5`) |
-| 웹 배포 | https://hw3238.github.io/fx-scalp-bot/ — `gh-pages` `a275338`, `index-DtwrJVUt.js`(253,451 bytes) 서빙 · 배포 번들 토큰 0건 |
+| APK | `fx-scalp-bot-public-v1.0.5.apk` (3,278,575 bytes · sha256 `6ef09bcd…1c036180`) · `versionCode 6` / `versionName 1.0.5` · 서명 `CN=FX Scalp` (v1.0.0~v1.0.4와 동일 인증서) |
+| 개인 APK | `/workspace/downloads/fx-scalp-bot.apk` — 토큰 프리셋 1건(sha256 `3124d047…6adac614` · 3,278,575 bytes · `versionCode 6` / `1.0.5`) |
+| 웹 배포 | https://hw3238.github.io/fx-scalp-bot/ — `gh-pages` `45f3633`, `index-DtwrJVUt.js`(253,451 bytes) 서빙 · 배포 번들 토큰 0건 |
 | 공개 APK 경로 | https://hw3238.github.io/fx-scalp-bot/releases/fx-scalp-bot-public-v1.0.5.apk (HTTP 200, `application/vnd.android.package-archive`) |
 | GitHub Release | **미생성** — 이 실행 환경의 GitHub CLI 토큰이 무효(401 Bad credentials). 태그 `v1.0.5`는 푸시됨. 복구 후 `gh release create v1.0.5 docs/release/fx-scalp-bot-public-v1.0.5.apk --title "스캘프 FX v1.0.5 — 1분봉·5분봉 기법 자동 교체" --notes-file docs/release-notes-v1.0.5.md` |
 
