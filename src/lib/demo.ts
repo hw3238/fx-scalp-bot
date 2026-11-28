@@ -50,9 +50,9 @@ export function demoCandles(symbol: SymbolKey, now = Date.now()) {
 
 export function useDemoHistory(now = Date.now()): HistoryEntry[] {
   return [
-    { id: 'h1', symbol: 'XAUUSD', side: 'long', legs: 2, volume: 0.04, avgEntry: 3652.1, exitPrice: 3658.4, pnl: 26.0, reason: 'TP', openedAt: now - 46 * 60000, closedAt: now - 31 * 60000 },
-    { id: 'h2', symbol: 'BTCUSD', side: 'short', legs: 1, volume: 0.13, avgEntry: 60110, exitPrice: 59918, pnl: 24.96, reason: 'TP', openedAt: now - 92 * 60000, closedAt: now - 74 * 60000 },
-    { id: 'h3', symbol: 'XAUUSD', side: 'long', legs: 3, volume: 0.05, avgEntry: 3641.2, exitPrice: 3638.9, pnl: 26.0, reason: 'TP', openedAt: now - 160 * 60000, closedAt: now - 128 * 60000 },
+    { id: 'h1', symbol: 'XAUUSD', side: 'long', legs: 2, volume: 0.04, avgEntry: 3652.1, exitPrice: 3658.4, pnl: 26.0, reason: 'TRAIL', openedAt: now - 46 * 60000, closedAt: now - 31 * 60000 },
+    { id: 'h2', symbol: 'BTCUSD', side: 'short', legs: 1, volume: 0.13, avgEntry: 60110, exitPrice: 59918, pnl: 24.96, reason: 'TRAIL', openedAt: now - 92 * 60000, closedAt: now - 74 * 60000 },
+    { id: 'h3', symbol: 'XAUUSD', side: 'long', legs: 3, volume: 0.05, avgEntry: 3641.2, exitPrice: 3638.9, pnl: 26.0, reason: 'TRAIL', openedAt: now - 160 * 60000, closedAt: now - 128 * 60000 },
   ];
 }
 

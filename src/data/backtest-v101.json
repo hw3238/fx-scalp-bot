@@ -1,0 +1,52 @@
+{
+  "generatedAt": "2026-11-28T01:18:07.856Z",
+  "engine": "v1.0.1",
+  "assumptions": {
+    "START_BALANCE": 10000,
+    "LEVERAGE": 100,
+    "MARGIN_USE": 0.9,
+    "ADD_ATR": 0.3,
+    "trail": "arm 0.5 ATR, giveBack 0.3 ATR, SL 1.2 ATR"
+  },
+  "total": {
+    "netUsd": 7080.93,
+    "returnPct": 35.4,
+    "cycles": 263
+  },
+  "symbols": [
+    {
+      "symbol": "XAUUSD",
+      "bars": 4000,
+      "cycles": 143,
+      "winRate": 55.94,
+      "returnPct": 13.71,
+      "mddPct": 24.13,
+      "profitFactor": 1.1,
+      "avgHoldMin": 8.2,
+      "avgLegs": 1.4,
+      "maxMarginPct": 88.3,
+      "reasons": {
+        "MOMENTUM": 34,
+        "SL": 39,
+        "TRAIL": 70
+      }
+    },
+    {
+      "symbol": "BTCUSD",
+      "bars": 4000,
+      "cycles": 120,
+      "winRate": 58.33,
+      "returnPct": 57.1,
+      "mddPct": 35.13,
+      "profitFactor": 1.23,
+      "avgHoldMin": 7.8,
+      "avgLegs": 1.32,
+      "maxMarginPct": 54,
+      "reasons": {
+        "SL": 38,
+        "TRAIL": 52,
+        "MOMENTUM": 30
+      }
+    }
+  ]
+}

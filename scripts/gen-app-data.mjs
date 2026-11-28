@@ -47,5 +47,25 @@ const slim = {
 };
 
 fs.mkdirSync(path.join(ROOT, 'src', 'data'), { recursive: true });
+
+// v1.0.1 엔진(마진 풀활용·트레일링) 실데이터 검증 결과 — 있으면 함께 번들한다.
+const v101Path = path.join(ROOT, 'docs', 'backtest-v1.0.1.json');
+if (fs.existsSync(v101Path)) {
+  const v101 = JSON.parse(fs.readFileSync(v101Path, 'utf8'));
+  const slim101 = {
+    generatedAt: v101.generatedAt,
+    engine: v101.engine,
+    assumptions: v101.assumptions,
+    total: v101.total,
+    symbols: v101.symbols.map((r) => ({
+      symbol: r.symbol, bars: r.bars, cycles: r.cycles, winRate: r.winRate,
+      returnPct: r.returnPct, mddPct: r.mddPct, profitFactor: r.profitFactor,
+      avgHoldMin: r.avgHoldMin, avgLegs: r.avgLegs, maxMarginPct: r.maxMarginPct, reasons: r.reasons,
+    })),
+  };
+  fs.writeFileSync(path.join(ROOT, 'src', 'data', 'backtest-v101.json'), JSON.stringify(slim101, null, 2));
+  console.log(`src/data/backtest-v101.json 생성 — ${slim101.symbols.length}종목`);
+}
+
 fs.writeFileSync(path.join(ROOT, 'src', 'data', 'backtest.json'), JSON.stringify(slim, null, 2));
 console.log(`src/data/backtest.json 생성 — 전략 ${slim.ranking.length}종, 종목별 ${slim.perSymbol.length}행, 크기 ${(fs.statSync(path.join(ROOT, 'src/data/backtest.json')).size / 1024).toFixed(1)}KB`);

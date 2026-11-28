@@ -1,4 +1,25 @@
 import report from '../data/backtest.json';
+import v101 from '../data/backtest-v101.json';
+
+interface Symbol101 {
+  symbol: string;
+  bars: number;
+  cycles: number;
+  winRate: number;
+  returnPct: number;
+  mddPct: number;
+  profitFactor: number;
+  avgHoldMin: number;
+  avgLegs: number;
+  maxMarginPct: number;
+  reasons: Record<string, number>;
+}
+
+const v101Data = v101 as unknown as {
+  generatedAt: string;
+  total: { netUsd: number; returnPct: number; cycles: number };
+  symbols: Symbol101[];
+};
 
 interface Dataset { symbol: string; tf: string; bars: number; from: string; to: string }
 interface RankRow {
@@ -45,7 +66,7 @@ export function Report() {
         <div className="card">
           <div className="winner-head">
             <div>
-              <span className="badge">1위 · 채택 전략</span>
+              <span className="badge">1위 · 채택 진입 기법</span>
               <h3 style={{ marginTop: 10 }}>{shortName(winner.name)}</h3>
             </div>
           </div>
@@ -66,7 +87,9 @@ export function Report() {
           <p className="note">
             {period} · 골드·비트코인 5분봉 {data.datasets[0].bars.toLocaleString()}봉 · 총 {winner.cycles}회 매매.
             구간외 검증 승률 {winner.oosWinRate.toFixed(1)}% (손익비 {winner.oosPf.toFixed(2)}), 15분봉 교차검증 승률 {winner.tf15WinRate.toFixed(1)}%.
-            밴드 이탈과 RSI 과매수·과매도가 겹칠 때 역방향으로 진입하고, 불리하게 움직이면 자동으로 분할 진입해 평균 단가를 낮춘 뒤 합산 목표 수익에서 한 번에 정리합니다.
+            밴드 이탈과 RSI 과매수·과매도가 겹칠 때 역방향으로 진입하고, 불리하게 움직이면 0.3 ATR마다 고속으로 분할 진입해 평균 단가를 낮춘 뒤,
+            수익이 가동선을 넘으면 최고 수익을 따라 끌고 가다 꺾이는 순간 전량 청산합니다.
+            이 표는 진입 기법을 공통 고정 익절로 비교한 값이며, v1.0.1 엔진(마진 풀활용·트레일링)의 성과는 아래 ‘v1.0.1 엔진 검증’에 따로 적었습니다.
           </p>
         </div>
 
@@ -113,31 +136,76 @@ export function Report() {
           </p>
         </div>
 
-        <div className="section-title">자동 청산 방식</div>
+        <div className="section-title">청산 방식 (v1.0.1)</div>
         <div className="card">
           <div className="param-row">
             <div className="param-label">
-              <b>합산 목표 수익</b>
-              <span>잔고·분할 수·변동성(ATR)으로 엔진이 자동 계산</span>
+              <b>수익 추적 가동선</b>
+              <span>자본의 0.15% 또는 1ATR 손익의 50% — 이만큼 벌면 끌고 가기 시작</span>
             </div>
             <span className="chip neutral">자동</span>
           </div>
           <div className="param-row">
             <div className="param-label">
-              <b>분할 개수</b>
-              <span>여유 증거금으로 감당 가능한 만큼 자동 조절</span>
+              <b>되돌림 청산</b>
+              <span>최고 합산 수익 대비 0.3 ATR 만큼 되돌리면 그 자리에서 전량 청산</span>
+            </div>
+            <span className="chip neutral">자동</span>
+          </div>
+          <div className="param-row">
+            <div className="param-label">
+              <b>모멘텀 꺾임</b>
+              <span>마지막 두 봉이 반대로 마감하면 수익 구간에서 바로 확정</span>
+            </div>
+            <span className="chip neutral">자동</span>
+          </div>
+          <div className="param-row">
+            <div className="param-label">
+              <b>고정 목표가</b>
+              <span>두지 않음 — 잘 터질 때는 최고 수익을 계속 갱신하며 끌고 간다</span>
+            </div>
+            <span className="chip neutral">없음</span>
+          </div>
+          <div className="param-row">
+            <div className="param-label">
+              <b>랏 · 분할 개수</b>
+              <span>가용 증거금의 90%까지, 0.3 ATR마다 마진이 허용하는 한 계속</span>
             </div>
             <span className="chip neutral">자동</span>
           </div>
           <div className="param-row">
             <div className="param-label">
               <b>손절 한도</b>
-              <span>목표의 2.4배, 자본의 2%를 넘지 않게 자동 설정</span>
+              <span>1ATR 손익(최소 자본의 1.2%), 자본의 25%를 넘지 않게</span>
             </div>
             <span className="chip neutral">자동</span>
           </div>
           <p className="note">
-            수익이 쌓여 목표에 닿으면 종목의 모든 포지션을 한 번에 정리합니다. 사용자가 직접 조정할 값은 없습니다.
+            수익이 붙으면 목표 금액에서 자르지 않고 최고점을 따라 올라가며 끌고 갑니다. 되돌림이나 모멘텀 꺾임이 나오면
+            종목의 모든 포지션을 한 번에 정리합니다. 사용자가 직접 조정할 값은 없습니다.
+          </p>
+        </div>
+
+        <div className="section-title">v1.0.1 엔진 검증</div>
+        <div className="card" data-testid="v101-check">
+          {v101Data.symbols.map((r) => (
+            <div className="rank" key={r.symbol}>
+              <div className="rank-main">
+                <b>{r.symbol === 'XAUUSD' ? '골드' : r.symbol === 'BTCUSD' ? '비트코인' : r.symbol}</b>
+                <span className="num">
+                  {r.cycles}회 · 승률 {r.winRate.toFixed(1)}% · 손익비 {r.profitFactor.toFixed(2)} · 평균 {r.avgHoldMin}분 · 평균 {r.avgLegs}단
+                </span>
+              </div>
+              <div className="rank-val">
+                <b className={r.returnPct >= 0 ? 'pos' : 'neg'}>{r.returnPct >= 0 ? '+' : ''}{r.returnPct.toFixed(1)}%</b>
+                <span>최대 낙폭 {r.mddPct.toFixed(1)}%</span>
+              </div>
+            </div>
+          ))}
+          <p className="note">
+            같은 5분봉에서 마진 풀활용(자본 대비 최대 증거금 사용률 골드 {v101Data.symbols.find((s) => s.symbol === 'XAUUSD')?.maxMarginPct.toFixed(0) ?? '—'}%)과
+            트레일링 청산으로 돌린 결과입니다. 청산 사유는 트레일링·모멘텀 꺾임·손절이며 고정 목표가는 쓰지 않습니다.
+            마진을 끝까지 쓰는 만큼 작은 변동에도 계좌가 크게 흔들립니다(최대 낙폭 참고).
           </p>
         </div>
 

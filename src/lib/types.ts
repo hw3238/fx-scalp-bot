@@ -67,13 +67,22 @@ export interface Basket {
   totalVolume: number;
   avgEntry: number;
   pnl: number;
-  /** 엔진이 자본·분할 수·변동성으로 계산한 합산 목표 수익 */
-  tpUsd: number;
+  /** 트레일링(수익 추적)을 켜는 최소 합산 수익 */
+  armUsd: number;
+  /** 최고 합산 수익 대비 허용 되돌림 */
+  giveBackUsd: number;
+  /** 지금까지 관측된 최고 합산 수익 */
+  peakPnl: number;
+  /** 이 수익 아래로 내려오면 전량 일괄 청산 */
+  trailPnl: number;
+  /** 가동선을 넘어 추적 중인지 */
+  armed: boolean;
   /** 엔진이 계산한 손절 한도 */
   slUsd: number;
-  /** 합산 목표까지 진행 비율(0~100). 이미 넘었으면 100 */
+  /** 가동선 대비 진행 비율(0~100). 추적 중이면 100 */
   progress: number;
-  tpPrice: number;
+  /** 트레일링 청산가 (평균 진입 기준) */
+  trailPrice: number;
   slPrice: number;
 }
 
@@ -100,7 +109,7 @@ export interface HistoryEntry {
   avgEntry: number;
   exitPrice: number;
   pnl: number;
-  reason: 'TP' | 'SL' | 'MANUAL' | 'TIME';
+  reason: 'TRAIL' | 'MOMENTUM' | 'SL' | 'MANUAL' | 'TIME';
   openedAt: number;
   closedAt: number;
 }
@@ -142,7 +151,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   region: 'london',
   enabled: { XAUUSD: true, BTCUSD: true, EURUSD: false },
   symbolMap: { XAUUSD: 'XAUUSD', BTCUSD: 'BTCUSD', EURUSD: 'EURUSD' },
-  pollSec: 5,
+  pollSec: 3,
   autoTrade: false,
 };
 

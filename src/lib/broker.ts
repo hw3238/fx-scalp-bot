@@ -94,13 +94,16 @@ export class VirtualBroker implements Broker {
       };
     });
     const floating = positions.reduce((a, p) => a + p.unrealizedProfit, 0);
+    const leverage = 100;
+    const margin = Number(positions.reduce((a, p) => a + (p.volume * SYMBOLS[p.symbol as SymbolKey].contractSize * p.currentPrice) / leverage, 0).toFixed(2));
+    const equity = Number((this.balance + floating).toFixed(2));
     return {
       balance: Number(this.balance.toFixed(2)),
-      equity: Number((this.balance + floating).toFixed(2)),
-      margin: Number(positions.reduce((a, p) => a + (p.volume * SYMBOLS[p.symbol as SymbolKey].contractSize * p.openPrice) / 100, 0).toFixed(2)),
-      freeMargin: Number((this.balance + floating).toFixed(2)),
+      equity,
+      margin,
+      freeMargin: Number(Math.max(0, equity - margin).toFixed(2)),
       currency: 'USD',
-      leverage: 100,
+      leverage,
       login: 515860831,
       broker: '가상 데모',
       server: '내장 모의 서버',

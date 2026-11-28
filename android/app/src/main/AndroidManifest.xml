@@ -24,7 +24,7 @@
 
         </activity>
 
-        <!-- 화면이 꺼져 있어도 20초마다 시세·합산 손익을 감시하고 바스켓을 일괄 청산한다 -->
+        <!-- 화면이 꺼져 있어도 8초마다 시세·합산 손익을 감시하고 트레일링으로 바스켓을 일괄 청산한다 -->
         <service
             android:name=".FxAutoTradeService"
             android:exported="false"

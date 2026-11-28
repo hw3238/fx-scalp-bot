@@ -72,7 +72,10 @@ try {
   check('골드 묶음 표시', await page.getByTestId('basket-XAUUSD').isVisible());
   check('비트코인 묶음 표시', await page.getByTestId('basket-BTCUSD').isVisible());
   const basketText = await page.getByTestId('basket-XAUUSD').innerText();
-  check('자동 목표 표시', basketText.includes('자동 목표'), basketText);
+  check('트레일링 가동선 표시', basketText.includes('가동선'), basketText);
+  check('가동선·청산 조건 표시', basketText.includes('가동선') && basketText.includes('트레일링가'), basketText);
+  check('마진 풀활용 안내', (await page.locator('.app').innerText()).includes('가용 증거금의 90%'), '');
+  check('고정 목표 문구 없음', !(await page.locator('.app').innerText()).includes('자동 목표'), '');
   await page.screenshot({ path: path.join(SHOTS, '01-cockpit.png') });
   await page.screenshot({ path: path.join(SHOTS, '01-cockpit-full.png'), fullPage: true });
 
@@ -123,6 +126,8 @@ try {
   check('리포트 승률 표기', reportText.includes('승률'), '');
   check('리포트 1위 전략', reportText.includes('1위'), '');
   check('영문 파라미터 없음', !reportText.includes('Basket Target'), '');
+  check('v1.0.1 엔진 검증 카드', await page.getByTestId('v101-check').isVisible());
+  check('청산 방식 갱신', reportText.includes('되돌림 청산') && reportText.includes('고정 목표가'), '');
   await page.screenshot({ path: path.join(SHOTS, '02-report.png') });
 
   // 3) 설정

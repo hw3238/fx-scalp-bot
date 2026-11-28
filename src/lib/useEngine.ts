@@ -3,7 +3,21 @@ import type { AccountSnapshot, AppSettings, Basket, ConnectionState, HistoryEntr
 import { SYMBOLS } from './types';
 import { MetaApiError, fetchPositions } from './metaapi';
 import { brokerFor } from './broker';
-import { basketAction, buildBaskets, dynamicBaseLot, dynamicLegLimit, entrySignal, lotForLeg, shouldAdd, totalPnl, type Indicators } from './strategy';
+import {
+  ADD_ATR,
+  MARGIN_USE,
+  basketAction,
+  buildBaskets,
+  capLotByMargin,
+  dynamicBaseLot,
+  dynamicLegLimit,
+  entrySignal,
+  lotFromBase,
+  momentumBreak,
+  shouldAdd,
+  totalPnl,
+  type Indicators,
+} from './strategy';
 import type { Candle } from './metaapi';
 
 export interface EngineState {
@@ -32,6 +46,32 @@ const initialState: EngineState = {
   busy: false,
 };
 
+const PEAK_KEY = 'fxs.peaks.v2';
+
+function loadPeaks(): Partial<Record<SymbolKey, number>> {
+  try {
+    const raw = window.localStorage.getItem(PEAK_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Partial<Record<SymbolKey, number>>;
+    const out: Partial<Record<SymbolKey, number>> = {};
+    (Object.keys(SYMBOLS) as SymbolKey[]).forEach((k) => {
+      const v = parsed[k];
+      if (typeof v === 'number' && Number.isFinite(v)) out[k] = v;
+    });
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function savePeaks(peaks: Partial<Record<SymbolKey, number>>) {
+  try {
+    window.localStorage.setItem(PEAK_KEY, JSON.stringify(peaks));
+  } catch {
+    /* 저장 실패는 치명적이지 않다 */
+  }
+}
+
 function errText(e: unknown): string {
   if (e instanceof MetaApiError) return e.hint ? `${e.message} — ${e.hint}` : e.message;
   return e instanceof Error ? e.message : '알 수 없는 오류';
@@ -50,8 +90,11 @@ export function useEngine(
   const inFlight = useRef(false);
   const candleSeen = useRef<Partial<Record<SymbolKey, number>>>({});
   const indicatorsRef = useRef<Partial<Record<SymbolKey, Indicators>>>({});
+  const candlesRef = useRef<Partial<Record<SymbolKey, Candle[]>>>({});
   const priceRef = useRef<Partial<Record<SymbolKey, number>>>({});
+  const peaksRef = useRef<Partial<Record<SymbolKey, number>>>(loadPeaks());
   const startingBaskets = useRef<Set<SymbolKey>>(new Set());
+  const accountIdRef = useRef<string>(settings.activeAccountId);
 
   const log = useCallback(
     (level: LogEntry['level'], message: string) =>
@@ -71,6 +114,14 @@ export function useEngine(
     () => (Object.keys(SYMBOLS) as SymbolKey[]).filter((k) => settings.enabled[k]),
     [settings.enabled],
   );
+
+  // 계좌를 바꾸면 이전 계좌의 트레일링 기준(최고 수익)을 버린다.
+  useEffect(() => {
+    if (accountIdRef.current === settings.activeAccountId) return;
+    accountIdRef.current = settings.activeAccountId;
+    peaksRef.current = {};
+    savePeaks(peaksRef.current);
+  }, [settings.activeAccountId]);
 
   const recordClose = useCallback(
     (basket: Basket, reason: HistoryEntry['reason']) => {
@@ -97,11 +148,14 @@ export function useEngine(
       const s = settingsRef.current;
       await brokerFor(s).closeSymbol(basket.brokerSymbol);
       recordClose(basket, reason);
+      delete peaksRef.current[basket.symbol];
+      savePeaks(peaksRef.current);
       log(
         'trade',
-        `${SYMBOLS[basket.symbol].name} 전량 일괄 청산 · ${reason === 'TP' ? '합산 목표 달성' : reason === 'SL' ? '손절 한도 도달' : '수동 청산'} (${basket.pnl.toFixed(2)} USD)`,
+        `${SYMBOLS[basket.symbol].name} 전량 일괄 청산 · ${reason === 'TRAIL' ? `최고 수익 대비 되돌림 (최고 ${basket.peakPnl.toFixed(2)} → ${basket.pnl.toFixed(2)} USD)` : reason === 'MOMENTUM' ? '모멘텀 꺾임' : reason === 'SL' ? '손절 한도 도달' : '수동 청산'} (${basket.pnl.toFixed(2)} USD)`,
       );
     },
+    // 표시 문구는 순수 문자열이므로 의존성에서 제외
     [log, recordClose],
   );
 
@@ -110,7 +164,7 @@ export function useEngine(
       const s = settingsRef.current;
       const last = candleSeen.current[key] ?? 0;
       const isVirtual = s.mode === 'virtual';
-      if (!force && !isVirtual && Date.now() - last < 45000) {
+      if (!force && !isVirtual && Date.now() - last < 30000) {
         const cached = indicatorsRef.current[key];
         return cached ? { side: null as 'long' | 'short' | null, ind: cached } : null;
       }
@@ -120,6 +174,7 @@ export function useEngine(
         const sig = entrySignal(candles);
         if (!sig) return null;
         indicatorsRef.current[key] = sig.ind;
+        candlesRef.current[key] = candles;
         const lastClose = candles[candles.length - 1]?.c;
         if (Number.isFinite(lastClose)) priceRef.current[key] = lastClose as number;
         setState((prev) => ({
@@ -166,12 +221,28 @@ export function useEngine(
         if (ind) atrs[k] = ind.atr;
       });
 
-      const baskets = buildBaskets(enabledKeys, account.positions, brokerSymbols, { equity: account.equity, atrs });
+      const baskets = buildBaskets(enabledKeys, account.positions, brokerSymbols, {
+        equity: account.equity,
+        atrs,
+        peaks: peaksRef.current,
+        leverage: account.leverage,
+      });
+
+      // 관측된 최고 합산 수익을 종목별로 이어서 기억한다(트레일링 기준).
+      const nextPeaks: Partial<Record<SymbolKey, number>> = {};
+      for (const basket of baskets) nextPeaks[basket.symbol] = basket.peakPnl;
+      peaksRef.current = nextPeaks;
+      savePeaks(nextPeaks);
 
       const legLimits: Partial<Record<SymbolKey, number>> = {};
       for (const basket of baskets) {
         const price = basket.legs[basket.legs.length - 1]?.currentPrice ?? basket.avgEntry;
-        legLimits[basket.symbol] = dynamicLegLimit(account, basket.symbol, price, lotForLeg(basket.symbol, basket.legs.length, price, account.equity));
+        const nextLot = lotFromBase(
+          basket.symbol,
+          dynamicBaseLot(basket.symbol, price, account.equity, account.leverage),
+          basket.legs.length,
+        );
+        legLimits[basket.symbol] = basket.legs.length + dynamicLegLimit(account, basket.symbol, price, nextLot);
       }
 
       setState((prev) => ({
@@ -186,10 +257,11 @@ export function useEngine(
 
       if (!s.autoTrade) return;
 
-      // 1) 합산 목표/손절 도달 → 전량 일괄 청산
+      // 1) 트레일링 되돌림 · 모멘텀 꺾임 · 손절 한도 → 전량 일괄 청산
       let closedThisTick = false;
       for (const basket of baskets) {
-        const action = basketAction(basket);
+        const momentum = momentumBreak(candlesRef.current[basket.symbol] ?? [], basket.side);
+        const action = basketAction(basket, momentum);
         if (!action) continue;
         try {
           await closeBasket(basket, action);
@@ -200,17 +272,23 @@ export function useEngine(
       }
       if (closedThisTick) return;
 
-      // 2) 불리한 방향이면 자동 유동 분할 추가
+      // 2) 불리한 방향이면 고속 연속 분할 추가 (마진이 허용하는 한)
       for (const basket of baskets) {
         const price = basket.legs[basket.legs.length - 1]?.currentPrice ?? 0;
         const ind = indicatorsRef.current[basket.symbol];
         if (!ind || price <= 0) continue;
         const limit = legLimits[basket.symbol] ?? 1;
         if (!shouldAdd(basket, price, ind.atr, limit)) continue;
+        const base = dynamicBaseLot(basket.symbol, price, account.equity, account.leverage);
+        const wanted = lotFromBase(basket.symbol, base, basket.legs.length);
+        const nextLot = capLotByMargin(basket.symbol, price, wanted, account.freeMargin, account.leverage);
+        if (!(nextLot > 0)) {
+          log('warn', `${SYMBOLS[basket.symbol].name} 가용 증거금 부족 — 추가 진입을 건너뜁니다.`);
+          continue;
+        }
         try {
-          const nextLot = lotForLeg(basket.symbol, basket.legs.length, price, account.equity);
           await broker.open(basket.brokerSymbol, basket.side, nextLot, 'FXS add');
-          log('trade', `${SYMBOLS[basket.symbol].name} ${basket.legs.length + 1}단 추가 진입 · ${nextLot}랏`);
+          log('trade', `${SYMBOLS[basket.symbol].name} ${basket.legs.length + 1}단 추가 진입 · ${nextLot}랏 (${ADD_ATR} ATR)`);
         } catch (e) {
           log('error', `${SYMBOLS[basket.symbol].name} 추가 진입 실패 — ${errText(e)}`);
         }
@@ -222,13 +300,19 @@ export function useEngine(
         if (openSymbols.has(key) || startingBaskets.current.has(key)) continue;
         const sig = freshSignals[key];
         if (!sig || !sig.side) continue;
+        const refPrice = freshSignals[key]?.ind.close ?? priceRef.current[key] ?? 0;
+        if (!(refPrice > 0)) continue;
+        const wanted = lotFromBase(key, dynamicBaseLot(key, refPrice, account.equity, account.leverage), 0);
+        const volume = capLotByMargin(key, refPrice, wanted, account.freeMargin, account.leverage);
+        if (!(volume > 0)) {
+          log('warn', `${SYMBOLS[key].name} 가용 증거금 부족 — 진입을 건너뜁니다.`);
+          continue;
+        }
         startingBaskets.current.add(key);
         try {
-          const refPrice = freshSignals[key]?.ind.close ?? priceRef.current[key] ?? 0;
-          if (!(refPrice > 0)) continue;
-          const volume = lotForLeg(key, 0, refPrice, account.equity);
           await broker.open(brokerSymbols[key], sig.side, volume, 'FXS entry');
-          log('trade', `${SYMBOLS[key].name} ${sig.side === 'long' ? '매수' : '매도'} 진입 · ${volume}랏 (RSI ${sig.ind.rsi.toFixed(1)})`);
+          peaksRef.current[key] = 0;
+          log('trade', `${SYMBOLS[key].name} ${sig.side === 'long' ? '매수' : '매도'} 진입 · ${volume}랏 (RSI ${sig.ind.rsi.toFixed(1)} · 마진 ${Math.round(MARGIN_USE * 100)}% 풀활용)`);
         } catch (e) {
           log('error', `${SYMBOLS[key].name} 진입 실패 — ${errText(e)}`);
         } finally {
@@ -251,7 +335,7 @@ export function useEngine(
     }
     setState((prev) => ({ ...prev, connection: prev.account ? 'online' : 'connecting' }));
     void tick();
-    const ms = Math.max(3, Math.min(60, settings.pollSec || 5)) * 1000;
+    const ms = Math.max(2, Math.min(60, settings.pollSec || 3)) * 1000;
     const id = window.setInterval(() => void tick(), ms);
     return () => window.clearInterval(id);
   }, [settings.token, settings.activeAccountId, settings.mode, settings.region, settings.pollSec, tick]);
@@ -274,6 +358,8 @@ export function useEngine(
           log('error', `${SYMBOLS[basket.symbol].name} 청산 실패 — ${errText(e)}`);
         }
       }
+      peaksRef.current = {};
+      savePeaks(peaksRef.current);
       if (s.mode === 'live') {
         const acc = s.accounts.find((a) => a.id === s.activeAccountId);
         const positions = await fetchPositions({ token: s.token, accountId: acc?.id ?? s.activeAccountId, region: s.region });
@@ -306,6 +392,8 @@ export function useEngine(
   const pnl = totalPnl(state.baskets);
   const baseLots = useMemo(() => {
     const out = {} as Partial<Record<SymbolKey, number>>;
+    const leverage = state.account?.leverage ?? 100;
+    const equity = state.account?.equity ?? 10000;
     const priceOf = (k: SymbolKey) => {
       const cached = state.candles[k];
       const last = cached?.[cached.length - 1]?.c;
@@ -315,7 +403,7 @@ export function useEngine(
     };
     (Object.keys(SYMBOLS) as SymbolKey[]).forEach((k) => {
       const p = priceOf(k);
-      if (Number.isFinite(p) && p > 0) out[k] = dynamicBaseLot(k, p as number, state.account?.equity ?? 10000);
+      if (Number.isFinite(p) && p > 0) out[k] = dynamicBaseLot(k, p as number, equity, leverage);
     });
     return out;
   }, [state.baskets, state.candles, state.account]);

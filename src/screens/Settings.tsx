@@ -16,7 +16,7 @@ interface Props {
 }
 
 const REGIONS = ['london', 'new-york', 'singapore'];
-const reasonLabel: Record<HistoryEntry['reason'], string> = { TP: '합산 목표', SL: '손절 한도', MANUAL: '수동 청산', TIME: '시간 청산' };
+const reasonLabel: Record<HistoryEntry['reason'], string> = { TRAIL: '트레일링 청산', MOMENTUM: '모멘텀 청산', SL: '손절 한도', MANUAL: '수동 청산', TIME: '시간 청산' };
 
 export function Settings({ settings, onChange, engine, history, logs, notify, onToggleAuto }: Props) {
   const [showToken, setShowToken] = useState(false);
@@ -267,7 +267,7 @@ export function Settings({ settings, onChange, engine, history, logs, notify, on
           {history.length === 0 ? (
             <div className="empty" style={{ padding: '18px 0' }}>
               <b>아직 청산 기록이 없습니다</b>
-              <span>합산 목표나 손절 한도에 닿아 정리된 매매가 여기에 쌓입니다.</span>
+              <span>트레일링·모멘텀 청산이나 손절로 정리된 매매가 여기에 쌓입니다.</span>
             </div>
           ) : (
             history.slice(0, 10).map((h) => (
@@ -308,7 +308,7 @@ export function Settings({ settings, onChange, engine, history, logs, notify, on
         </details>
 
         <div className="inline-note" style={{ marginTop: 20, justifyContent: 'center' }}>
-          스캘프 FX 1.0.0 · MetaApi REST · FxPro-MT5
+          스캘프 FX 1.0.1 · MetaApi REST · FxPro-MT5
         </div>
       </div>
     </>

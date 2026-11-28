@@ -24,8 +24,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * 화면이 꺼져 있어도 20초마다 MetaApi를 폴링해
- * 분할 추가 진입과 합산 목표/손절 도달 시 전량 일괄 청산을 수행한다.
+ * 화면이 꺼져 있어도 8초마다 MetaApi를 폴링해
+ * 마진이 허용하는 만큼 고속 분할 진입하고, 트레일링 되돌림·모멘텀 꺾임·손절 한도에서 전량 일괄 청산한다.
  */
 public class FxAutoTradeService extends Service {
     public static final String PREFS = "fxs_native";
@@ -34,10 +34,12 @@ public class FxAutoTradeService extends Service {
     public static final String KEY_REGION = "region";
     public static final String KEY_SYMBOLS = "symbols";
     public static final String KEY_RUNNING = "running";
+    /** 종목별 최고 합산 수익(트레일링 기준) 저장 접두어 */
+    private static final String KEY_PEAK = "peak_";
 
     private static final String CHANNEL_ID = "fxscalp_auto";
     private static final int NOTI_ID = 4101;
-    private static final long INTERVAL_MS = 20000L;
+    private static final long INTERVAL_MS = 8000L;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ExecutorService pool = Executors.newSingleThreadExecutor();
@@ -63,7 +65,7 @@ public class FxAutoTradeService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        startForeground(NOTI_ID, buildNotification("자동매매 감시 중", "20초마다 합산 손익을 확인합니다"));
+        startForeground(NOTI_ID, buildNotification("자동매매 감시 중", "8초마다 합산 손익을 확인합니다"));
         if (!loop) {
             loop = true;
             handler.post(tick);
@@ -105,12 +107,15 @@ public class FxAutoTradeService extends Service {
         FxApi api = new FxApi(token, accountId, region);
         JSONObject acc = api.accountInformation();
         double equity = acc.optDouble("equity", 10000);
+        double freeMargin = acc.optDouble("freeMargin", equity);
+        double leverage = acc.optDouble("leverage", 100);
 
         JSONArray positions = api.positions();
         Map<String, Double> pnl = new HashMap<>();
         Map<String, Double> volume = new HashMap<>();
         Map<String, Integer> legs = new HashMap<>();
         Map<String, Double> lastOpen = new HashMap<>();
+        Map<String, Double> avgEntry = new HashMap<>();
         Map<String, Boolean> isBuy = new HashMap<>();
 
         for (int i = 0; i < positions.length(); i++) {
@@ -122,6 +127,7 @@ public class FxAutoTradeService extends Service {
             volume.put(symbol, volume.getOrDefault(symbol, 0.0) + v);
             legs.put(symbol, legs.getOrDefault(symbol, 0) + 1);
             lastOpen.put(symbol, p.optDouble("openPrice", 0));
+            avgEntry.put(symbol, avgEntry.getOrDefault(symbol, 0.0) + p.optDouble("openPrice", 0) * v);
             isBuy.put(symbol, "POSITION_TYPE_BUY".equals(p.optString("type", "")));
         }
 
@@ -129,9 +135,10 @@ public class FxAutoTradeService extends Service {
             double contract = CONTRACT.getOrDefault(symbol, 100.0);
             JSONArray candles = api.candles(symbol, 120);
             int n = candles.length();
-            double[] closes = new double[n], high = new double[n], low = new double[n];
+            double[] opens = new double[n], closes = new double[n], high = new double[n], low = new double[n];
             for (int i = 0; i < n; i++) {
                 JSONObject c = candles.getJSONObject(i);
+                opens[i] = c.optDouble("open", 0);
                 closes[i] = c.optDouble("close", 0);
                 high[i] = c.optDouble("high", closes[i]);
                 low[i] = c.optDouble("low", closes[i]);
@@ -142,55 +149,68 @@ public class FxAutoTradeService extends Service {
             if (legs.containsKey(symbol)) {
                 double totalVolume = volume.getOrDefault(symbol, 0.0);
                 double unit = contract * totalVolume;
-                double target = FxSignal.dynamicTarget(equity, legs.get(symbol), unit, atr);
                 double currentPnl = pnl.getOrDefault(symbol, 0.0);
-                boolean allGreen = allLegsGreen(positions, symbol);
-                if (currentPnl >= target && allGreen) {
-                    api.closeSymbol(symbol);
-                    lastLine = symbol + " 합산 목표 달성 · " + FxApi.round2(currentPnl) + " USD 청산";
-                    continue;
+                double storedPeak = sp.getFloat(KEY_PEAK + symbol, 0f);
+                double[] plan = FxSignal.trailPlan(equity, unit, atr, Math.max(currentPnl, storedPeak));
+                double arm = plan[0], giveBack = plan[1], peak = plan[2], trailPnl = plan[3], sl = plan[4];
+                if (peak > storedPeak) {
+                    sp.edit().putFloat(KEY_PEAK + symbol, (float) peak).apply();
                 }
-                if (currentPnl <= -target * 2.4) {
+                boolean armed = peak >= arm;
+                boolean buy = Boolean.TRUE.equals(isBuy.get(symbol));
+                boolean momentum = FxSignal.momentumBreak(opens, closes, buy ? 1 : -1);
+
+                if (currentPnl <= -sl) {
                     api.closeSymbol(symbol);
+                    sp.edit().remove(KEY_PEAK + symbol).apply();
                     lastLine = symbol + " 손절 한도 · " + FxApi.round2(currentPnl) + " USD 청산";
                     continue;
                 }
-                // 불리한 방향 추가 진입 (여유 증거금 고려: 최대 4단)
-                double open = lastOpen.getOrDefault(symbol, price);
-                boolean buy = Boolean.TRUE.equals(isBuy.get(symbol));
-                double gap = atr * 0.8;
-                boolean adverse = buy ? price <= open - gap : price >= open + gap;
-                if (adverse && atr > 0 && legs.get(symbol) < 6) {
-                    int leg = legs.get(symbol);
-                    double lot = FxSignal.legLot(equity, contract, price, leg);
-                    api.open(symbol, buy, lot);
-                    lastLine = symbol + " " + (leg + 1) + "단 추가 진입";
+                if (armed && currentPnl <= trailPnl) {
+                    api.closeSymbol(symbol);
+                    sp.edit().remove(KEY_PEAK + symbol).apply();
+                    lastLine = symbol + " 트레일링 · 최고 " + FxApi.round2(peak) + " → " + FxApi.round2(currentPnl) + " USD 청산";
                     continue;
                 }
+                if (armed && momentum && currentPnl > 0) {
+                    api.closeSymbol(symbol);
+                    sp.edit().remove(KEY_PEAK + symbol).apply();
+                    lastLine = symbol + " 모멘텀 꺾임 · " + FxApi.round2(currentPnl) + " USD 청산";
+                    continue;
+                }
+
+                // 고속 연속 분할 추가 진입 (0.3 ATR · 마진이 허용하는 한)
+                double open = lastOpen.getOrDefault(symbol, price);
+                double gap = atr * FxSignal.ADD_ATR;
+                boolean adverse = buy ? price <= open - gap : price >= open + gap;
+                if (adverse && atr > 0) {
+                    int leg = legs.get(symbol);
+                    double base = FxSignal.baseLot(equity, contract, price, leverage);
+                    double want = FxSignal.legLot(base, leg);
+                    double lot = FxSignal.capLotByMargin(contract, price, want, freeMargin, leverage);
+                    if (lot > 0) {
+                        api.open(symbol, buy, lot);
+                        lastLine = symbol + " " + (leg + 1) + "단 추가 진입 · " + lot + "랏";
+                    } else {
+                        lastLine = symbol + " 가용 증거금 부족 · 추가 진입 대기";
+                    }
+                    continue;
+                }
+                lastLine = symbol + (armed ? " 수익 추적 중 · 최고 " + FxApi.round2(peak) + " USD" : " 관찰 중 · " + FxApi.round2(currentPnl) + " USD");
             } else if (n > 30) {
                 int sig = FxSignal.signal(closes);
                 if (sig != 0 && price > 0) {
-                    double lot = FxSignal.legLot(equity, contract, price, 0);
-                    api.open(symbol, sig > 0, lot);
-                    lastLine = symbol + (sig > 0 ? " 매수" : " 매도") + " 진입 · " + lot + "랏";
+                    double base = FxSignal.baseLot(equity, contract, price, leverage);
+                    double lot = FxSignal.capLotByMargin(contract, price, FxSignal.legLot(base, 0), freeMargin, leverage);
+                    if (lot > 0) {
+                        api.open(symbol, sig > 0, lot);
+                        sp.edit().putFloat(KEY_PEAK + symbol, 0f).apply();
+                        lastLine = symbol + (sig > 0 ? " 매수" : " 매도") + " 진입 · " + lot + "랏";
+                    } else {
+                        lastLine = symbol + " 가용 증거금 부족 · 진입 대기";
+                    }
                 }
             }
-        }
-    }
-
-    /** 해당 심볼의 모든 포지션이 수익 구간인지 (전량 일괄 청산 조건) */
-    private boolean allLegsGreen(JSONArray positions, String symbol) {
-        try {
-            boolean any = false;
-            for (int i = 0; i < positions.length(); i++) {
-                JSONObject p = positions.getJSONObject(i);
-                if (!symbol.equals(p.optString("symbol", ""))) continue;
-                any = true;
-                if (p.optDouble("unrealizedProfit", 0) <= 0) return false;
-            }
-            return any;
-        } catch (Exception e) {
-            return false;
         }
     }
 

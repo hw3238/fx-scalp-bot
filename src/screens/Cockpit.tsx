@@ -122,7 +122,7 @@ export function Cockpit({ settings, engine, onToggleSymbol, onToggleAuto, onEmer
               <div className="state" data-testid="auto-state">{autoOn ? '자동매매 가동 중' : '자동매매 중지됨'}</div>
               <div className="desc">
                 {autoOn
-                  ? `${settings.pollSec}초마다 시세와 합산 손익을 확인하고, 수익 목표에 닿으면 전량 일괄 청산합니다.`
+                  ? `${settings.pollSec}초마다 시세와 합산 손익을 확인하고, 수익이 붙으면 최고점을 따라 끌고 가다 꺾이면 일괄 청산합니다.`
                   : `활성 종목 ${enabledCount}개 · 진입 신호를 기다리는 중`}
               </div>
             </div>
@@ -155,7 +155,7 @@ export function Cockpit({ settings, engine, onToggleSymbol, onToggleAuto, onEmer
         <div className="card">
           <div className="card-title">
             <h2>종목</h2>
-            <span className="aside">자동 유동 분할</span>
+            <span className="aside">마진 풀활용 · 자동 랏</span>
           </div>
           <div className="rows">
             {(Object.keys(SYMBOLS) as SymbolKey[]).map((key) => {
@@ -210,13 +210,14 @@ export function Cockpit({ settings, engine, onToggleSymbol, onToggleAuto, onEmer
             state.baskets.map((basket) => {
               const meta = SYMBOLS[basket.symbol];
               const progress = Math.min(100, Math.max(0, basket.progress));
-              const remain = Math.max(0, basket.tpUsd - basket.pnl);
+              const remain = Math.max(0, basket.armUsd - basket.pnl);
               return (
                 <div className="basket" key={basket.symbol} data-testid={`basket-${basket.symbol}`}>
                   <div className="basket-head">
                     <b>{meta.name}</b>
                     <span className={`chip ${basket.side}`}>{basket.side === 'long' ? '매수' : '매도'}</span>
                     <span className="chip neutral num">{basket.legs.length}단</span>
+                    {basket.armed && <span className="chip neutral" data-testid={`armed-${basket.symbol}`}>추적 중</span>}
                     <span className={`basket-pnl num ${basket.pnl >= 0 ? 'pos' : 'neg'}`}>{signedMoney(basket.pnl)}</span>
                   </div>
                   <div className="basket-grid">
@@ -229,15 +230,19 @@ export function Cockpit({ settings, engine, onToggleSymbol, onToggleAuto, onEmer
                       <div className="v num">{num(basket.totalVolume, 2)}</div>
                     </div>
                     <div>
-                      <div className="k">목표가</div>
-                      <div className="v num">{num(basket.tpPrice, meta.digits)}</div>
+                      <div className="k">트레일링가</div>
+                      <div className="v num">{basket.armed ? num(basket.trailPrice, meta.digits) : '—'}</div>
                     </div>
                   </div>
                   <div className="bar">
                     <i className={basket.pnl < 0 ? 'neg' : ''} style={{ width: `${progress}%` }} />
                   </div>
                   <div className="target-line">
-                    <span className="num">자동 목표 {money(basket.tpUsd, 0)} · 남은 {money(remain, 2)}</span>
+                    <span className="num">
+                      {basket.armed
+                        ? `최고 ${money(basket.peakPnl, 0)} · ${money(basket.giveBackUsd, 0)} 되돌리면 청산`
+                        : `가동선 ${money(basket.armUsd, 0)}까지 ${money(remain, 2)}`}
+                    </span>
                     <button
                       type="button"
                       onClick={() => onCloseBasket(basket)}
@@ -255,8 +260,8 @@ export function Cockpit({ settings, engine, onToggleSymbol, onToggleAuto, onEmer
 
         <div className="inline-note">
           <span>
-            분할 개수와 수익 목표는 잔고·여유 증거금·변동성에 맞춰 엔진이 자동으로 정합니다.
-            손실이 커지면 자동 손절, 수익이 나면 전량 일괄 청산합니다.
+            랏과 분할 개수는 가용 증거금의 90%까지 엔진이 자동으로 태웁니다. 고정 목표가는 두지 않고,
+            수익이 가동선을 넘으면 최고 수익을 따라 끌고 가다 되돌리거나 모멘텀이 꺾이면 전량 일괄 청산합니다.
           </span>
         </div>
       </div>
