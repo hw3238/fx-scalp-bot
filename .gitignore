@@ -1,0 +1,31 @@
+# 의존성
+node_modules/
+dist/
+*.tsbuildinfo
+
+# 토큰·키 (절대 커밋 금지)
+.env
+.env.local
+.env.*.local
+*.jks
+*.keystore
+android/keys/
+
+# 안드로이드 빌드 산출물 (웹 번들이 개인 토큰을 포함할 수 있어 커밋하지 않는다)
+android/app/src/main/assets/public/
+android/app/build/
+android/build/
+android/.gradle/
+android/local.properties
+*.apk
+*.aab
+
+# 백테스트 원본 캔들 캐시(재생성 가능)
+data/*.json
+
+# 로그/임시
+.tmp/
+.DS_Store
+
+# 서명 관련 부산물
+docs/release/*.idsig

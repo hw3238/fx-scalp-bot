@@ -1,0 +1,51 @@
+#!/usr/bin/env node
+/** docs/backtest-report.json → 앱 번들용 슬림 데이터(src/data/backtest.json) 생성 */
+import fs from 'node:fs';
+import path from 'node:path';
+
+const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const report = JSON.parse(fs.readFileSync(path.join(ROOT, 'docs', 'backtest-report.json'), 'utf8'));
+const optimizer = JSON.parse(fs.readFileSync(path.join(ROOT, 'docs', 'optimizer-report.json'), 'utf8'));
+
+const full = report.results.filter((r) => r.timeframe === '5m' && r.segment === 'FULL');
+const tf15 = report.results.filter((r) => r.timeframe === '15m');
+
+const slim = {
+  generatedAt: report.generatedAt,
+  source: 'Bitget USDT-M futures public candles (XAUUSDT · BTCUSDT)',
+  datasets: report.datasets
+    .filter((d) => d.tf !== '5m' || true)
+    .map((d) => ({ symbol: d.symbol, tf: d.tf, bars: d.bars, from: d.from, to: d.to })),
+  account: report.accountAssumptions,
+  winner: report.winner,
+  ranking: report.ranking.map((r) => ({
+    rank: r.rank, id: r.strategyId, name: r.name,
+    winRate: r.avgWinRate, pf: r.avgProfitFactor, mdd: r.worstMdd,
+    cycles: r.totalCycles, hold: r.avgHoldMin,
+    oosWinRate: r.winRateOOS, oosPf: r.pfOOS,
+    tf15WinRate: r.winRate15m, tf15Pf: r.pf15m,
+    score: r.compositeScore,
+  })),
+  perSymbol: full.map((r) => ({
+    id: r.strategyId, strategy: r.strategy, symbol: r.symbol,
+    cycles: r.cycles, winRate: r.winRate, holdMin: r.avgHoldMin,
+    ret: r.totalReturnPct, mdd: r.mddPct, pf: r.profitFactor,
+  })),
+  crossCheck15m: tf15.map((r) => ({
+    id: r.strategyId, strategy: r.strategy, symbol: r.symbol,
+    cycles: r.cycles, winRate: r.winRate, ret: r.totalReturnPct, mdd: r.mddPct, pf: r.profitFactor,
+  })),
+  optimizer: {
+    grid: optimizer.grid,
+    best: {
+      tp: optimizer.best.tp, sl: optimizer.best.sl, legs: optimizer.best.legs,
+      winRate: optimizer.best.avgWr, pf: optimizer.best.avgPf,
+      oosPf: optimizer.best.avgOosPf, mdd: optimizer.best.worstMdd,
+    },
+  },
+  shipped: { tpUsd: 26, slUsd: 66, maxLegs: 3, addAtr: 0.6 },
+};
+
+fs.mkdirSync(path.join(ROOT, 'src', 'data'), { recursive: true });
+fs.writeFileSync(path.join(ROOT, 'src', 'data', 'backtest.json'), JSON.stringify(slim, null, 2));
+console.log(`src/data/backtest.json 생성 — 전략 ${slim.ranking.length}종, 종목별 ${slim.perSymbol.length}행, 크기 ${(fs.statSync(path.join(ROOT, 'src/data/backtest.json')).size / 1024).toFixed(1)}KB`);

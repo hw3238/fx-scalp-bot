@@ -1,0 +1,265 @@
+import { useEffect, useRef, useState } from 'react';
+import type { AppSettings, Basket, SymbolKey } from '../lib/types';
+import { SYMBOLS } from '../lib/types';
+import type { useEngine } from '../lib/useEngine';
+import { money, num, signedMoney, timeAgo, timeHM } from '../lib/format';
+
+interface Props {
+  settings: AppSettings;
+  engine: ReturnType<typeof useEngine>;
+  onToggleSymbol: (key: SymbolKey) => void;
+  onToggleAuto: (on: boolean) => void;
+  onEmergency: () => void;
+  onCloseBasket: (basket: Basket) => void;
+  onGoSettings: () => void;
+  onOpenAccounts: () => void;
+  notify: (text: string, error?: boolean) => void;
+}
+
+export function Cockpit({ settings, engine, onToggleSymbol, onToggleAuto, onEmergency, onCloseBasket, onGoSettings, onOpenAccounts, notify }: Props) {
+  const { state, pnl } = engine;
+  const [confirming, setConfirming] = useState(false);
+  const confirmTimer = useRef<number | null>(null);
+
+  useEffect(() => () => {
+    if (confirmTimer.current) window.clearTimeout(confirmTimer.current);
+  }, []);
+
+  const account = state.account;
+  const online = state.connection === 'online';
+  const dotClass = state.connection === 'online' ? 'online' : state.connection === 'error' ? 'error' : state.connection === 'connecting' ? 'connecting' : '';
+  const activeAccount = settings.accounts.find((a) => a.id === settings.activeAccountId);
+  const pillText =
+    settings.mode === 'virtual'
+      ? '가상 데모 · $10,000'
+      : online
+        ? `${activeAccount?.alias ?? '실계좌'} · ${account?.login || activeAccount?.login || '—'}`
+        : state.connection === 'error'
+          ? '연결 오류'
+          : state.connection === 'connecting'
+            ? '연결 중'
+            : `${activeAccount?.alias ?? '실계좌'} · 대기`;
+
+  const equity = account?.equity ?? 0;
+  const balance = account?.balance ?? 0;
+
+  const handleEmergency = () => {
+    if (!confirming) {
+      setConfirming(true);
+      notify('한 번 더 누르면 모든 포지션을 즉시 청산합니다.');
+      confirmTimer.current = window.setTimeout(() => setConfirming(false), 4000);
+      return;
+    }
+    if (confirmTimer.current) window.clearTimeout(confirmTimer.current);
+    setConfirming(false);
+    onEmergency();
+  };
+
+  const autoOn = settings.autoTrade;
+  const enabledCount = Object.values(settings.enabled).filter(Boolean).length;
+
+  return (
+    <>
+      <header className="topbar">
+        <div className="brand">
+          <b>스캘프 FX</b>
+          <span>auto</span>
+        </div>
+        <button className="pill pill-btn" type="button" title="계좌 전환" onClick={onOpenAccounts} data-testid="account-pill">
+          <i className={`dot ${dotClass || (settings.mode === 'virtual' ? 'live' : '')}`} />
+          <span className="num">{pillText}</span>
+        </button>
+      </header>
+
+      <div className="fade-in">
+        <div className="card">
+          <div className="card-title">
+            <h2>총 자산</h2>
+            <span className="aside num">
+              {state.lastSync ? `${timeAgo(state.lastSync)} 동기화` : '동기화 대기'}
+            </span>
+          </div>
+          <div className="balance-value num" data-testid="equity">
+            {account ? money(equity) : '—'}
+            <small>{account?.currency ?? 'USD'}</small>
+          </div>
+          <div className="metrics">
+            <div className="metric">
+              <div className="k">잔고</div>
+              <div className="v num">{account ? money(balance, 0) : '—'}</div>
+            </div>
+            <div className="metric">
+              <div className="k">합산 손익</div>
+              <div className={`v num ${pnl > 0 ? 'pos' : pnl < 0 ? 'neg' : ''}`} data-testid="pnl">
+                {account ? signedMoney(pnl) : '—'}
+              </div>
+            </div>
+            <div className="metric">
+              <div className="k">포지션</div>
+              <div className="v num">{account ? `${account.positions.length}건` : '—'}</div>
+            </div>
+          </div>
+          {state.connection === 'error' && state.error && (
+            <div className="status-box err" style={{ marginTop: 16 }}>
+              {state.error}
+              <div style={{ marginTop: 10 }}>
+                <button className="ghost-btn" style={{ marginTop: 0, padding: 10 }} type="button" onClick={onGoSettings}>
+                  연결 설정 열기
+                </button>
+              </div>
+            </div>
+          )}
+          {state.connection === 'unconfigured' && (
+            <div className="inline-note">
+              <span>토큰을 입력하면 잔고와 포지션이 실시간으로 표시됩니다.</span>
+            </div>
+          )}
+        </div>
+
+        <div className="card">
+          <div className="hero">
+            <div className="hero-main">
+              <div className="state" data-testid="auto-state">{autoOn ? '자동매매 가동 중' : '자동매매 중지됨'}</div>
+              <div className="desc">
+                {autoOn
+                  ? `${settings.pollSec}초마다 시세와 합산 손익을 확인하고, 수익 목표에 닿으면 전량 일괄 청산합니다.`
+                  : `활성 종목 ${enabledCount}개 · 진입 신호를 기다리는 중`}
+              </div>
+            </div>
+            <button
+              className="power"
+              data-on={autoOn}
+              aria-label={autoOn ? '자동매매 끄기' : '자동매매 켜기'}
+              aria-pressed={autoOn}
+              data-testid="auto-power"
+              onClick={() => onToggleAuto(!autoOn)}
+              type="button"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke={autoOn ? '#fff' : 'currentColor'} strokeWidth="2" strokeLinecap="round">
+                <path d="M12 3v9" />
+                <path d="M6.3 6.8a8 8 0 1 0 11.4 0" />
+              </svg>
+            </button>
+          </div>
+          <button
+            className="ghost-btn danger"
+            type="button"
+            onClick={handleEmergency}
+            disabled={state.busy || !account}
+            data-testid="emergency"
+          >
+            {confirming ? '다시 눌러 전량 청산' : '전량 일괄 청산'}
+          </button>
+        </div>
+
+        <div className="card">
+          <div className="card-title">
+            <h2>종목</h2>
+            <span className="aside">자동 유동 분할</span>
+          </div>
+          <div className="rows">
+            {(Object.keys(SYMBOLS) as SymbolKey[]).map((key) => {
+              const meta = SYMBOLS[key];
+              const active = settings.enabled[key];
+              const basket = state.baskets.find((b) => b.symbol === key);
+              const lot = engine.baseLots[key];
+              return (
+                <div className="row" key={key}>
+                  <div className="glyph" style={{ color: meta.accent }}>{meta.glyph}</div>
+                  <div className="row-main">
+                    <b>{meta.name}</b>
+                    <span className="num">
+                      {settings.symbolMap[key] || meta.defaultSymbol}
+                      {lot ? ` · 자동 ${num(lot, 2)}랏` : ''}
+                      {basket ? ` · ${basket.legs.length}단 · ${signedMoney(basket.pnl)}` : ' · 대기'}
+                    </span>
+                  </div>
+                  <button
+                    className="switch"
+                    role="switch"
+                    aria-checked={active}
+                    aria-label={`${meta.name} 자동매매`}
+                    data-testid={`toggle-${key}`}
+                    onClick={() => onToggleSymbol(key)}
+                    type="button"
+                  >
+                    <i />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="card">
+          <div className="card-title">
+            <h2>진행 중 포지션</h2>
+            <span className="aside num">{state.baskets.length}개</span>
+          </div>
+
+          {state.baskets.length === 0 ? (
+            <div className="empty">
+              <b>진행 중인 포지션이 없습니다</b>
+              <span>
+                {autoOn
+                  ? '조건이 맞는 진입 신호를 기다리는 중입니다.'
+                  : '자동매매를 켜면 신호가 발생할 때 분할 진입합니다.'}
+              </span>
+            </div>
+          ) : (
+            state.baskets.map((basket) => {
+              const meta = SYMBOLS[basket.symbol];
+              const progress = Math.min(100, Math.max(0, basket.progress));
+              const remain = Math.max(0, basket.tpUsd - basket.pnl);
+              return (
+                <div className="basket" key={basket.symbol} data-testid={`basket-${basket.symbol}`}>
+                  <div className="basket-head">
+                    <b>{meta.name}</b>
+                    <span className={`chip ${basket.side}`}>{basket.side === 'long' ? '매수' : '매도'}</span>
+                    <span className="chip neutral num">{basket.legs.length}단</span>
+                    <span className={`basket-pnl num ${basket.pnl >= 0 ? 'pos' : 'neg'}`}>{signedMoney(basket.pnl)}</span>
+                  </div>
+                  <div className="basket-grid">
+                    <div>
+                      <div className="k">평균 진입</div>
+                      <div className="v num">{num(basket.avgEntry, meta.digits)}</div>
+                    </div>
+                    <div>
+                      <div className="k">총 랏</div>
+                      <div className="v num">{num(basket.totalVolume, 2)}</div>
+                    </div>
+                    <div>
+                      <div className="k">목표가</div>
+                      <div className="v num">{num(basket.tpPrice, meta.digits)}</div>
+                    </div>
+                  </div>
+                  <div className="bar">
+                    <i className={basket.pnl < 0 ? 'neg' : ''} style={{ width: `${progress}%` }} />
+                  </div>
+                  <div className="target-line">
+                    <span className="num">자동 목표 {money(basket.tpUsd, 0)} · 남은 {money(remain, 2)}</span>
+                    <button
+                      type="button"
+                      onClick={() => onCloseBasket(basket)}
+                      style={{ background: 'none', border: 'none', color: 'var(--muted)', fontSize: 10.5, padding: 0 }}
+                    >
+                      이 종목만 청산
+                    </button>
+                    <span className="num">{timeHM(Date.parse(basket.legs[0]?.time ?? '') || Date.now())} 진입</span>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        <div className="inline-note">
+          <span>
+            분할 개수와 수익 목표는 잔고·여유 증거금·변동성에 맞춰 엔진이 자동으로 정합니다.
+            손실이 커지면 자동 손절, 수익이 나면 전량 일괄 청산합니다.
+          </span>
+        </div>
+      </div>
+    </>
+  );
+}

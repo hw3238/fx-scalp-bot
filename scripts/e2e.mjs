@@ -1,0 +1,165 @@
+#!/usr/bin/env node
+/**
+ * Playwright E2E + 스크린샷
+ * - vite preview 서버를 띄우고 모바일 뷰포트(iPhone 14 Pro)로 3개 화면을 검증
+ * - 콘솔 에러/페이지 에러 0건 확인, 데모 모드에서 수치·토글·청산 흐름 확인
+ */
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { chromium, devices } from 'playwright';
+
+const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const PORT = 4180;
+const BASE = `http://127.0.0.1:${PORT}`;
+const SHOTS = path.join(ROOT, 'docs', 'screenshots');
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function waitForServer(url, tries = 60) {
+  for (let i = 0; i < tries; i++) {
+    try {
+      const res = await fetch(url);
+      if (res.ok) return true;
+    } catch {
+      /* 아직 준비 안 됨 */
+    }
+    await wait(250);
+  }
+  throw new Error('preview 서버가 뜨지 않았습니다');
+}
+
+const fails = [];
+const check = (name, cond, detail = '') => {
+  if (cond) console.log(`✓ ${name}`);
+  else {
+    console.log(`✗ ${name} ${detail}`);
+    fails.push(`${name} ${detail}`);
+  }
+};
+
+const server = spawn(process.execPath, [path.join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js'), 'preview', '--host', '127.0.0.1', '--port', String(PORT), '--strictPort'], {
+  cwd: ROOT,
+  stdio: 'ignore',
+});
+
+let browser;
+try {
+  await waitForServer(BASE);
+  fs.mkdirSync(SHOTS, { recursive: true });
+  browser = await chromium.launch();
+  const context = await browser.newContext({ ...devices['iPhone 14 Pro'], viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, locale: 'ko-KR', timezoneId: 'Asia/Seoul' });
+  const page = await context.newPage();
+  const consoleErrors = [];
+  page.on('console', (m) => {
+    if (m.type() === 'error') consoleErrors.push(m.text());
+  });
+  page.on('pageerror', (e) => consoleErrors.push(`pageerror: ${e.message}`));
+
+  // 1) 조종석 (데모)
+  await page.goto(`${BASE}/?demo=1`, { waitUntil: 'networkidle' });
+  await page.waitForSelector('[data-testid="equity"]');
+  await wait(600);
+
+  check('계좌 배지', (await page.getByTestId('account-pill').innerText()).includes('가상 데모'), '');
+
+  const equity = await page.getByTestId('equity').innerText();
+  check('총 자산 표시', equity.includes('$'), equity);
+  const pnl = await page.getByTestId('pnl').innerText();
+  check('합산 손익 표시', /[+-]\$/.test(pnl), pnl);
+  check('자동매매 상태 문구', (await page.getByTestId('auto-state').innerText()).includes('중지'), '');
+  check('포지션 3건', (await page.locator('.metric').nth(2).innerText()).includes('3건'), '');
+  check('골드 묶음 표시', await page.getByTestId('basket-XAUUSD').isVisible());
+  check('비트코인 묶음 표시', await page.getByTestId('basket-BTCUSD').isVisible());
+  const basketText = await page.getByTestId('basket-XAUUSD').innerText();
+  check('자동 목표 표시', basketText.includes('자동 목표'), basketText);
+  await page.screenshot({ path: path.join(SHOTS, '01-cockpit.png') });
+  await page.screenshot({ path: path.join(SHOTS, '01-cockpit-full.png'), fullPage: true });
+
+  // 자동매매 토글
+  await page.getByTestId('auto-power').click();
+  await wait(400);
+  check('자동매매 켜짐', (await page.getByTestId('auto-state').innerText()).includes('가동'), '');
+  await page.getByTestId('auto-power').click();
+  await wait(300);
+
+  // 종목 토글
+  const toggle = page.getByTestId('toggle-EURUSD');
+  const before = await toggle.getAttribute('aria-checked');
+  await toggle.click();
+  await wait(250);
+  const after = await toggle.getAttribute('aria-checked');
+  check('종목 토글 동작', before !== after, `${before} -> ${after}`);
+  await toggle.click();
+
+  // 전량 청산 (2단계 확인)
+  await page.getByTestId('emergency').click();
+  await wait(200);
+  check('청산 2단계 확인', (await page.getByTestId('emergency').innerText()).includes('다시'), '');
+  await page.getByTestId('emergency').click();
+  await wait(700);
+  check('청산 후 토스트', await page.locator('.toast').isVisible());
+
+  // 계좌 전환 시트
+  await page.getByTestId('account-pill').click();
+  await wait(300);
+  check('계좌 시트 열림', await page.getByTestId('account-sheet').isVisible());
+  await page.screenshot({ path: path.join(SHOTS, '04-accounts.png') });
+  check('실계좌 항목', await page.getByTestId('account-real').isVisible());
+  check('가상 데모 항목', await page.getByTestId('account-virtual').isVisible());
+  await page.getByTestId('account-real').click();
+  await wait(500);
+  check('실계좌 전환', (await page.getByTestId('account-pill').innerText()).includes('실계좌'), '');
+  await page.getByTestId('account-pill').click();
+  await wait(300);
+  await page.getByTestId('account-virtual').click();
+  await wait(600);
+  check('가상 데모 복귀', (await page.getByTestId('account-pill').innerText()).includes('가상 데모'), '');
+
+  // 2) 전략 리포트
+  await page.getByRole('button', { name: /전략 리포트/ }).click();
+  await wait(500);
+  const reportText = await page.locator('.app').innerText();
+  check('리포트 승률 표기', reportText.includes('승률'), '');
+  check('리포트 1위 전략', reportText.includes('1위'), '');
+  check('영문 파라미터 없음', !reportText.includes('Basket Target'), '');
+  await page.screenshot({ path: path.join(SHOTS, '02-report.png') });
+
+  // 3) 설정
+  await page.getByRole('button', { name: /설정/ }).click();
+  await wait(500);
+  const settingsText = await page.locator('.app').innerText();
+  check('설정 토큰 입력', await page.locator('#token').isVisible());
+  check('계좌 목록 표시', settingsText.includes('실계좌'), '');
+  check('연결 테스트 버튼', await page.getByTestId('connect-test').isVisible());
+  check('설정 화면 미니멀(파라미터 스테퍼 없음)', !settingsText.includes('확인 주기'), '');
+  check('데모 계좌 추가 버튼', await page.getByTestId('add-demo').isVisible());
+  check('가상 데모 항목(설정)', settingsText.includes('가상 데모'), '');
+  await page.screenshot({ path: path.join(SHOTS, '03-settings.png') });
+
+  // 연결 테스트 (토큰 없음 → 오류 메시지 방어 확인)
+  await page.getByTestId('connect-test').click();
+  await wait(500);
+  const res = await page.getByTestId('connect-result').innerText();
+  check('토큰 없음 안내', res.includes('토큰'), res);
+
+  // 4) 새로고침 후 상태 유지
+  await page.goto(`${BASE}/?demo=1`, { waitUntil: 'networkidle' });
+  await wait(500);
+  check('재진입 정상', await page.getByTestId('equity').isVisible());
+
+  check('콘솔 에러 없음', consoleErrors.length === 0, consoleErrors.join(' | '));
+  await context.close();
+} catch (e) {
+  console.error('E2E 예외:', e.message);
+  fails.push(`exception: ${e.message}`);
+} finally {
+  if (browser) await browser.close();
+  server.kill('SIGTERM');
+}
+
+if (fails.length) {
+  console.error(`\n실패 ${fails.length}건`);
+  process.exit(1);
+}
+console.log(`\n모든 검사 통과 · 스크린샷 ${SHOTS}`);

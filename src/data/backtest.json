@@ -1,0 +1,551 @@
+{
+  "generatedAt": "2026-11-28T00:53:38.818Z",
+  "source": "Bitget USDT-M futures public candles (XAUUSDT · BTCUSDT)",
+  "datasets": [
+    {
+      "symbol": "XAUUSD",
+      "tf": "5m",
+      "bars": 4000,
+      "from": "2026-11-14T01:30:00.000Z",
+      "to": "2026-11-28T00:20:00.000Z"
+    },
+    {
+      "symbol": "XAUUSD",
+      "tf": "15m",
+      "bars": 1000,
+      "from": "2026-11-17T13:15:00.000Z",
+      "to": "2026-11-28T00:00:00.000Z"
+    },
+    {
+      "symbol": "BTCUSD",
+      "tf": "5m",
+      "bars": 4000,
+      "from": "2026-11-14T01:30:00.000Z",
+      "to": "2026-11-28T00:20:00.000Z"
+    },
+    {
+      "symbol": "BTCUSD",
+      "tf": "15m",
+      "bars": 1000,
+      "from": "2026-11-17T13:15:00.000Z",
+      "to": "2026-11-28T00:00:00.000Z"
+    }
+  ],
+  "account": {
+    "balance": 10000,
+    "notionalPerLeg": 8000,
+    "basketTP": 26,
+    "basketSL": 66,
+    "maxLegs": 3,
+    "dynamicTargets": true,
+    "maxHoldMin": {
+      "5m": 240,
+      "15m": 600
+    }
+  },
+  "winner": {
+    "strategyId": "bb_rsi_dca",
+    "name": "볼린저밴드 + RSI 역추세 다중 분할 (DCA + 바스켓 익절)",
+    "reason": "5분봉 전체 승률 78.11% · PF 1.27 · 최악 MDD 3.3%, 구간외(OOS) 승률 82.66% · PF 1.79, 15분봉 승률 64.81% · PF 0.83 — 승률·안정성·일관성 종합 1위"
+  },
+  "ranking": [
+    {
+      "rank": 1,
+      "id": "bb_rsi_dca",
+      "name": "볼린저밴드 + RSI 역추세 다중 분할 (DCA + 바스켓 익절)",
+      "winRate": 78.11,
+      "pf": 1.27,
+      "mdd": 3.3,
+      "cycles": 178,
+      "hold": 21.1,
+      "oosWinRate": 82.66,
+      "oosPf": 1.79,
+      "tf15WinRate": 64.81,
+      "tf15Pf": 0.83,
+      "score": 0.6568
+    },
+    {
+      "rank": 2,
+      "id": "atr_channel_dca",
+      "name": "ATR 채널 이탈 + 2~4단 분할 물타기 (Basket TP)",
+      "winRate": 75.32,
+      "pf": 1.08,
+      "mdd": 8.37,
+      "cycles": 420,
+      "hold": 34.6,
+      "oosWinRate": 72.84,
+      "oosPf": 0.99,
+      "tf15WinRate": 68.05,
+      "tf15Pf": 0.81,
+      "score": 0.5195
+    },
+    {
+      "rank": 3,
+      "id": "ema_vwap_rsi",
+      "name": "EMA 9/21 + VWAP/RSI 모멘텀 스캘핑",
+      "winRate": 59.25,
+      "pf": 1.09,
+      "mdd": 3.18,
+      "cycles": 206,
+      "hold": 30.3,
+      "oosWinRate": 55.64,
+      "oosPf": 0.88,
+      "tf15WinRate": 72.22,
+      "tf15Pf": 1.9,
+      "score": 0.5189
+    },
+    {
+      "rank": 4,
+      "id": "supertrend_stochrsi",
+      "name": "슈퍼트렌드 + 스토캐스틱 RSI 분할 스캘핑",
+      "winRate": 73.09,
+      "pf": 0.96,
+      "mdd": 9.38,
+      "cycles": 453,
+      "hold": 39,
+      "oosWinRate": 72.17,
+      "oosPf": 0.91,
+      "tf15WinRate": 70.06,
+      "tf15Pf": 0.95,
+      "score": 0.5176
+    },
+    {
+      "rank": 5,
+      "id": "session_breakout",
+      "name": "London/NY 세션 오프닝 돌파 + 분할 추가",
+      "winRate": 62.46,
+      "pf": 0.69,
+      "mdd": 6.94,
+      "cycles": 60,
+      "hold": 35.5,
+      "oosWinRate": 53.57,
+      "oosPf": 0.45,
+      "tf15WinRate": 77.71,
+      "tf15Pf": 1.65,
+      "score": 0.4736
+    },
+    {
+      "rank": 6,
+      "id": "vwap_reversion",
+      "name": "VWAP 이격 회귀 + RSI 필터 스캘핑",
+      "winRate": 70.86,
+      "pf": 0.9,
+      "mdd": 8.78,
+      "cycles": 502,
+      "hold": 33.6,
+      "oosWinRate": 73.31,
+      "oosPf": 0.99,
+      "tf15WinRate": 68.25,
+      "tf15Pf": 0.84,
+      "score": 0.4695
+    },
+    {
+      "rank": 7,
+      "id": "bb_grid_rapid",
+      "name": "볼린저+RSI 연타 그리드 (촘촘한 분할 · 전량 일괄 청산)",
+      "winRate": 57.54,
+      "pf": 0.71,
+      "mdd": 16.46,
+      "cycles": 223,
+      "hold": 58.3,
+      "oosWinRate": 64.25,
+      "oosPf": 0.9,
+      "tf15WinRate": 47.27,
+      "tf15Pf": 0.74,
+      "score": 0.3832
+    },
+    {
+      "rank": 8,
+      "id": "rapid_pyramid",
+      "name": "고속 연타 그리드 (모멘텀 피라미딩 + 동적 일괄 청산)",
+      "winRate": 38.27,
+      "pf": 1.71,
+      "mdd": 35.94,
+      "cycles": 315,
+      "hold": 56.8,
+      "oosWinRate": 34.91,
+      "oosPf": 1.46,
+      "tf15WinRate": 39.38,
+      "tf15Pf": 1.7,
+      "score": 0.2963
+    }
+  ],
+  "perSymbol": [
+    {
+      "id": "ema_vwap_rsi",
+      "strategy": "EMA 9/21 + VWAP/RSI 모멘텀 스캘핑",
+      "symbol": "XAUUSD",
+      "cycles": 90,
+      "winRate": 55.56,
+      "holdMin": 34.1,
+      "ret": 0.52,
+      "mdd": 2.34,
+      "pf": 1.06
+    },
+    {
+      "id": "bb_rsi_dca",
+      "strategy": "볼린저밴드 + RSI 역추세 다중 분할 (DCA + 바스켓 익절)",
+      "symbol": "XAUUSD",
+      "cycles": 88,
+      "winRate": 79.55,
+      "holdMin": 30.8,
+      "ret": 3.22,
+      "mdd": 2.86,
+      "pf": 1.25
+    },
+    {
+      "id": "supertrend_stochrsi",
+      "strategy": "슈퍼트렌드 + 스토캐스틱 RSI 분할 스캘핑",
+      "symbol": "XAUUSD",
+      "cycles": 194,
+      "winRate": 71.65,
+      "holdMin": 52.1,
+      "ret": -6.89,
+      "mdd": 9.38,
+      "pf": 0.82
+    },
+    {
+      "id": "atr_channel_dca",
+      "strategy": "ATR 채널 이탈 + 2~4단 분할 물타기 (Basket TP)",
+      "symbol": "XAUUSD",
+      "cycles": 196,
+      "winRate": 76.53,
+      "holdMin": 48.5,
+      "ret": 2.21,
+      "mdd": 4.05,
+      "pf": 1.07
+    },
+    {
+      "id": "bb_grid_rapid",
+      "strategy": "볼린저+RSI 연타 그리드 (촘촘한 분할 · 전량 일괄 청산)",
+      "symbol": "XAUUSD",
+      "cycles": 104,
+      "winRate": 59.62,
+      "holdMin": 73.3,
+      "ret": -4.6,
+      "mdd": 9.02,
+      "pf": 0.86
+    },
+    {
+      "id": "rapid_pyramid",
+      "strategy": "고속 연타 그리드 (모멘텀 피라미딩 + 동적 일괄 청산)",
+      "symbol": "XAUUSD",
+      "cycles": 148,
+      "winRate": 41.22,
+      "holdMin": 65.6,
+      "ret": 38.64,
+      "mdd": 16.42,
+      "pf": 1.79
+    },
+    {
+      "id": "session_breakout",
+      "strategy": "London/NY 세션 오프닝 돌파 + 분할 추가",
+      "symbol": "XAUUSD",
+      "cycles": 27,
+      "winRate": 70.37,
+      "holdMin": 44.3,
+      "ret": -0.43,
+      "mdd": 3.01,
+      "pf": 0.91
+    },
+    {
+      "id": "vwap_reversion",
+      "strategy": "VWAP 이격 회귀 + RSI 필터 스캘핑",
+      "symbol": "XAUUSD",
+      "cycles": 190,
+      "winRate": 68.95,
+      "holdMin": 45.4,
+      "ret": -8.07,
+      "mdd": 8.78,
+      "pf": 0.79
+    },
+    {
+      "id": "ema_vwap_rsi",
+      "strategy": "EMA 9/21 + VWAP/RSI 모멘텀 스캘핑",
+      "symbol": "BTCUSD",
+      "cycles": 116,
+      "winRate": 62.93,
+      "holdMin": 26.4,
+      "ret": 2.09,
+      "mdd": 3.18,
+      "pf": 1.12
+    },
+    {
+      "id": "bb_rsi_dca",
+      "strategy": "볼린저밴드 + RSI 역추세 다중 분할 (DCA + 바스켓 익절)",
+      "symbol": "BTCUSD",
+      "cycles": 90,
+      "winRate": 76.67,
+      "holdMin": 11.3,
+      "ret": 4.16,
+      "mdd": 3.3,
+      "pf": 1.3
+    },
+    {
+      "id": "supertrend_stochrsi",
+      "strategy": "슈퍼트렌드 + 스토캐스틱 RSI 분할 스캘핑",
+      "symbol": "BTCUSD",
+      "cycles": 259,
+      "winRate": 74.52,
+      "holdMin": 26,
+      "ret": 4.16,
+      "mdd": 4.96,
+      "pf": 1.09
+    },
+    {
+      "id": "atr_channel_dca",
+      "strategy": "ATR 채널 이탈 + 2~4단 분할 물타기 (Basket TP)",
+      "symbol": "BTCUSD",
+      "cycles": 224,
+      "winRate": 74.11,
+      "holdMin": 20.7,
+      "ret": 3.57,
+      "mdd": 8.37,
+      "pf": 1.09
+    },
+    {
+      "id": "bb_grid_rapid",
+      "strategy": "볼린저+RSI 연타 그리드 (촘촘한 분할 · 전량 일괄 청산)",
+      "symbol": "BTCUSD",
+      "cycles": 119,
+      "winRate": 55.46,
+      "holdMin": 43.2,
+      "ret": -16.14,
+      "mdd": 16.46,
+      "pf": 0.57
+    },
+    {
+      "id": "rapid_pyramid",
+      "strategy": "고속 연타 그리드 (모멘텀 피라미딩 + 동적 일괄 청산)",
+      "symbol": "BTCUSD",
+      "cycles": 167,
+      "winRate": 35.33,
+      "holdMin": 48,
+      "ret": 62.76,
+      "mdd": 35.94,
+      "pf": 1.64
+    },
+    {
+      "id": "session_breakout",
+      "strategy": "London/NY 세션 오프닝 돌파 + 분할 추가",
+      "symbol": "BTCUSD",
+      "cycles": 33,
+      "winRate": 54.55,
+      "holdMin": 26.7,
+      "ret": -5.63,
+      "mdd": 6.94,
+      "pf": 0.46
+    },
+    {
+      "id": "vwap_reversion",
+      "strategy": "VWAP 이격 회귀 + RSI 필터 스캘핑",
+      "symbol": "BTCUSD",
+      "cycles": 312,
+      "winRate": 72.76,
+      "holdMin": 21.9,
+      "ret": 0.3,
+      "mdd": 8.7,
+      "pf": 1.01
+    }
+  ],
+  "crossCheck15m": [
+    {
+      "id": "ema_vwap_rsi",
+      "strategy": "EMA 9/21 + VWAP/RSI 모멘텀 스캘핑",
+      "symbol": "XAUUSD",
+      "cycles": 18,
+      "winRate": 83.33,
+      "ret": 2.5,
+      "mdd": 0.8,
+      "pf": 3.04
+    },
+    {
+      "id": "bb_rsi_dca",
+      "strategy": "볼린저밴드 + RSI 역추세 다중 분할 (DCA + 바스켓 익절)",
+      "symbol": "XAUUSD",
+      "cycles": 27,
+      "winRate": 74.07,
+      "ret": 0.58,
+      "mdd": 1.44,
+      "pf": 1.12
+    },
+    {
+      "id": "supertrend_stochrsi",
+      "strategy": "슈퍼트렌드 + 스토캐스틱 RSI 분할 스캘핑",
+      "symbol": "XAUUSD",
+      "cycles": 55,
+      "winRate": 65.45,
+      "ret": -3.81,
+      "mdd": 4.93,
+      "pf": 0.71
+    },
+    {
+      "id": "atr_channel_dca",
+      "strategy": "ATR 채널 이탈 + 2~4단 분할 물타기 (Basket TP)",
+      "symbol": "XAUUSD",
+      "cycles": 59,
+      "winRate": 66.1,
+      "ret": -3.47,
+      "mdd": 4.2,
+      "pf": 0.74
+    },
+    {
+      "id": "bb_grid_rapid",
+      "strategy": "볼린저+RSI 연타 그리드 (촘촘한 분할 · 전량 일괄 청산)",
+      "symbol": "XAUUSD",
+      "cycles": 33,
+      "winRate": 54.55,
+      "ret": -0.58,
+      "mdd": 5.32,
+      "pf": 0.95
+    },
+    {
+      "id": "rapid_pyramid",
+      "strategy": "고속 연타 그리드 (모멘텀 피라미딩 + 동적 일괄 청산)",
+      "symbol": "XAUUSD",
+      "cycles": 28,
+      "winRate": 57.14,
+      "ret": 16.06,
+      "mdd": 5.91,
+      "pf": 2.57
+    },
+    {
+      "id": "session_breakout",
+      "strategy": "London/NY 세션 오프닝 돌파 + 분할 추가",
+      "symbol": "XAUUSD",
+      "cycles": 15,
+      "winRate": 86.67,
+      "ret": 2.08,
+      "mdd": 0.76,
+      "pf": 2.45
+    },
+    {
+      "id": "vwap_reversion",
+      "strategy": "VWAP 이격 회귀 + RSI 필터 스캘핑",
+      "symbol": "XAUUSD",
+      "cycles": 63,
+      "winRate": 69.84,
+      "ret": -1.57,
+      "mdd": 4.48,
+      "pf": 0.88
+    },
+    {
+      "id": "ema_vwap_rsi",
+      "strategy": "EMA 9/21 + VWAP/RSI 모멘텀 스캘핑",
+      "symbol": "BTCUSD",
+      "cycles": 36,
+      "winRate": 61.11,
+      "ret": -1.96,
+      "mdd": 4.07,
+      "pf": 0.75
+    },
+    {
+      "id": "bb_rsi_dca",
+      "strategy": "볼린저밴드 + RSI 역추세 다중 분할 (DCA + 바스켓 익절)",
+      "symbol": "BTCUSD",
+      "cycles": 36,
+      "winRate": 55.56,
+      "ret": -4.63,
+      "mdd": 5.1,
+      "pf": 0.53
+    },
+    {
+      "id": "supertrend_stochrsi",
+      "strategy": "슈퍼트렌드 + 스토캐스틱 RSI 분할 스캘핑",
+      "symbol": "BTCUSD",
+      "cycles": 75,
+      "winRate": 74.67,
+      "ret": 2.43,
+      "mdd": 2.53,
+      "pf": 1.2
+    },
+    {
+      "id": "atr_channel_dca",
+      "strategy": "ATR 채널 이탈 + 2~4단 분할 물타기 (Basket TP)",
+      "symbol": "BTCUSD",
+      "cycles": 60,
+      "winRate": 70,
+      "ret": -1.38,
+      "mdd": 3.95,
+      "pf": 0.89
+    },
+    {
+      "id": "bb_grid_rapid",
+      "strategy": "볼린저+RSI 연타 그리드 (촘촘한 분할 · 전량 일괄 청산)",
+      "symbol": "BTCUSD",
+      "cycles": 40,
+      "winRate": 40,
+      "ret": -7.37,
+      "mdd": 9.1,
+      "pf": 0.54
+    },
+    {
+      "id": "rapid_pyramid",
+      "strategy": "고속 연타 그리드 (모멘텀 피라미딩 + 동적 일괄 청산)",
+      "symbol": "BTCUSD",
+      "cycles": 37,
+      "winRate": 21.62,
+      "ret": -4.65,
+      "mdd": 35.23,
+      "pf": 0.84
+    },
+    {
+      "id": "session_breakout",
+      "strategy": "London/NY 세션 오프닝 돌파 + 분할 추가",
+      "symbol": "BTCUSD",
+      "cycles": 16,
+      "winRate": 68.75,
+      "ret": -0.51,
+      "mdd": 1.97,
+      "pf": 0.85
+    },
+    {
+      "id": "vwap_reversion",
+      "strategy": "VWAP 이격 회귀 + RSI 필터 스캘핑",
+      "symbol": "BTCUSD",
+      "cycles": 87,
+      "winRate": 66.67,
+      "ret": -3.72,
+      "mdd": 5.73,
+      "pf": 0.8
+    }
+  ],
+  "optimizer": {
+    "grid": {
+      "TP": [
+        14,
+        18,
+        22,
+        26,
+        30,
+        36
+      ],
+      "SL": [
+        22,
+        30,
+        44,
+        66
+      ],
+      "maxLegs": [
+        3,
+        4,
+        5
+      ]
+    },
+    "best": {
+      "tp": 26,
+      "sl": 44,
+      "legs": 3,
+      "winRate": 66.1,
+      "pf": 1.12,
+      "oosPf": 1.1,
+      "mdd": 2.74
+    }
+  },
+  "shipped": {
+    "tpUsd": 26,
+    "slUsd": 66,
+    "maxLegs": 3,
+    "addAtr": 0.6
+  }
+}

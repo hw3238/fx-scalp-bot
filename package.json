@@ -1,0 +1,32 @@
+{
+  "name": "fx-scalp-bot",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "FX 골드·비트코인 다중 분할 스캘핑 자동매매 (MetaApi / FxPro-MT5)",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5180",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 4180",
+    "backtest": "node scripts/backtest-scalp.mjs",
+    "tune": "node scripts/tune-scalp.mjs",
+    "e2e": "node scripts/e2e.mjs",
+    "e2e:shots": "node scripts/shots.mjs",
+    "build:personal": "tsc -b && vite build --mode personal"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.2.3",
+    "@capacitor/cli": "^6.2.3",
+    "@capacitor/core": "^6.2.3",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "playwright": "1.49.1",
+    "typescript": "^5.6.3",
+    "vite": "^5.4.11"
+  }
+}
