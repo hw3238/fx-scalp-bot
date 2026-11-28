@@ -98,7 +98,7 @@ const initialState: EngineState = {
   candles1m: {},
   tfSignals: {},
   channels: {
-    '1m': emptyChannel('1m', POOLS['1m'][1].id),
+    '1m': emptyChannel('1m', POOLS['1m'][0].id),
     '5m': emptyChannel('5m', POOLS['5m'][0].id),
   },
   quotes: {},
@@ -124,7 +124,7 @@ interface ChannelStore {
 type ChannelStoreMap = Record<Timeframe, ChannelStore>;
 
 const defaultStore = (): ChannelStoreMap => ({
-  '1m': { activeId: POOLS['1m'][1].id, lastSwitchAt: 0, switches: [] },
+  '1m': { activeId: POOLS['1m'][0].id, lastSwitchAt: 0, switches: [] },
   '5m': { activeId: POOLS['5m'][0].id, lastSwitchAt: 0, switches: [] },
 });
 
@@ -780,8 +780,10 @@ export function useEngine(
           const spread = spreads[id] ?? spreadFor(key, brokerSymbols[key]);
           if (!(atr > 0)) continue;
           const ratio = spread > 0 ? atr / spread : 99;
-          if (ratio < def.params.minAtrSpread) {
-            notes[key] = `변동성 부족 (ATR ${ratio.toFixed(1)}× 스프레드 < 기준 ${def.params.minAtrSpread}×)`;
+          // 가상 데모는 합성 캔들이라 변동성이 작게 나온다 — 체험을 위해 게이트를 3배로 완화한다(실계좌는 기법 기준 그대로).
+          const gate = s.mode === 'virtual' ? Math.min(def.params.minAtrSpread, 3) : def.params.minAtrSpread;
+          if (ratio < gate) {
+            notes[key] = `변동성 부족 (ATR ${ratio.toFixed(1)}× 스프레드 < 기준 ${gate}×)`;
             continue;
           }
           const price = ind.close[idx];

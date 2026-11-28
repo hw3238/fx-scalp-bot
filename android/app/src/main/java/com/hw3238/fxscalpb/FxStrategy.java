@@ -17,7 +17,7 @@ public final class FxStrategy {
     public static final String[] SHORT_1M = { "VWAP 회귀", "볼린저+RSI", "EMA 눌림목", "돌파 모멘텀", "슈퍼트렌드" };
     public static final String[] SHORT_5M = { "EMA 눌림목", "볼린저+RSI", "돌파 모멘텀", "슈퍼트렌드", "VWAP 회귀" };
 
-    public static final String DEFAULT_1M = "m1-bb-rsi-reversal";
+    public static final String DEFAULT_1M = "m1-vwap-reversion";
     public static final String DEFAULT_5M = "m5-ema-pullback";
 
     /**

@@ -111,8 +111,8 @@ try {
   await wait(400);
   const options1 = page.locator('[data-testid="strategy-list-1m"] .strat-option');
   check('1분봉 기법 목록 5종', (await options1.count()) === 5, String(await options1.count()));
-  const first1 = await options1.nth(0).locator('b').innerText();
-  await options1.nth(0).evaluate((el) => el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window })));
+  const first1 = await options1.nth(1).locator('b').innerText();
+  await options1.nth(1).evaluate((el) => el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window })));
   await wait(900);
   const afterName1 = await page.getByTestId('active-strategy-1m').innerText();
   check('1분봉 기법 수동 변경 반영', afterName1 !== prev1, `${prev1} → ${afterName1}`);

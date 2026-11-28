@@ -15,14 +15,15 @@
 | 엔진 단위 검증 | `npm run check:engine` — **170항목 전부 통과** (분봉별 지표·독립성·다수 진입 시뮬레이션·빠른 확정 청산·채널별 판정/교체·가상 데모 두 채널 분리·포지션 단위 청산) |
 | 타입·번들 | `tsc -b` 오류 0 · `vite build` 성공 (JS 254.53 kB / gzip 84.27 kB, CSS 15.65 kB) |
 | Playwright E2E | **80항목 통과**, 콘솔 에러 0 (390×844) — 1분봉·5분봉 카드 분리, 각 5종 목록·수동 변경이 다른 채널에 영향 없음, 새로고침 후 유지, 종목 1m/5m 신호 칩, 묶음 배지, 리포트 1분봉/5분봉 풀·OOS·교체 카드, 설정 다수 진입 기본 켜짐 |
-| 기본값 마이그레이션 | v1.0.5까지 저장된 '다수 진입 꺼짐' 설정은 첫 실행에서 한 번만 켜진다(`fxs.stacking.v106` 마커) |
+| 기본값 | 1분봉 기본 기법 = VWAP 이격 회귀(풀 1위), 5분봉 = EMA20 눌림 반등. v1.0.5까지 저장된 '다수 진입 꺼짐'은 첫 실행에서 한 번만 켜진다(`fxs.stacking.v106` 마커) |
+| 데모 동작 확인 | 가상 데모 2초 폴링 110초 관찰 — 골드 1분봉 **12단**·비트코인 5분봉 **7단**까지 쌓인 뒤 각각 전량 청산(수익 확정 +215.90 USD / 손절 한도). 두 채널 동시 보유·다수 진입·빠른 일괄 청산이 실제 화면에서 동작함을 확인 |
 | 실계좌 라이브 | `node scripts/live-real-check.mjs` — **27항목 통과**: 실계좌 515860831, GOLD365 $0.45·BITCOIN $15.00·EURUSD 0.00007, 두 채널 신호 칩, 채널별 활성 기법, `historical-market-data` 1m·5m 200, `current-candles/1m·5m` 200, 4xx/5xx 0건, 시세 실패 로그 0건 (`docs/screenshots/08-live-real-account.png`) |
 | Android | `FxStrategy.java` 분봉별 Series(자기 분봉 지표만)·다수 진입+빠른 청산 점수·채널별 판정 · `FxAutoTradeService` 8초마다 두 채널 독립 진입/청산/교체(`FXS 1m`/`FXS 5m` 코멘트) · `FxApi` 포지션 ID 단위 청산 · `compileReleaseJavaWithJavac` 통과 |
 | 공개 APK 토큰 | 없음 (번들 토큰 문자열 0건, APK 내 assets 검사) |
-| APK | `fx-scalp-bot-public-v1.0.6.apk` (3,282,671 bytes · sha256 `d6d2d5ad2211c90a390d1b17cad737dc20b6afdea612bcebbdfb2223c135d820`) · `versionCode 7` / `versionName 1.0.6` · 서명 `CN=FX Scalp`(v1.0.0~v1.0.5와 동일 인증서) |
-| 개인 APK | `/workspace/downloads/fx-scalp-bot.apk` — 토큰 프리셋 포함(sha256 `41e63b5904468dafa389c137d959692810b0ca05b63c9631c2ad4079e3e904a1` · 3,282,671 bytes · `versionCode 7` / `1.0.6`) |
-| 웹 배포 | https://hw3238.github.io/fx-scalp-bot/ — `gh-pages` `5585efe`(웹) · `ea1c864`(APK), `index-DLmLz0Ss.js`(261,571 bytes) 서빙 · 배포 번들 토큰 0건 |
-| 공개 APK 경로 | https://hw3238.github.io/fx-scalp-bot/releases/fx-scalp-bot-public-v1.0.6.apk (`gh-pages` `ea1c864`, HTTP 200 · 3,282,671 bytes) |
+| APK | `fx-scalp-bot-public-v1.0.6.apk` (3,282,671 bytes · sha256 `c76181030d46f2e24704fb35c68c1ddea813540e44255d1ee409f4e71bf0c8de`) · `versionCode 7` / `versionName 1.0.6` · 서명 `CN=FX Scalp`(v1.0.0~v1.0.5와 동일 인증서) |
+| 개인 APK | `/workspace/downloads/fx-scalp-bot.apk` — 토큰 프리셋 포함(sha256 `a924c890de5503ce2051423f4074dd9a3d95518a32dc211df2997577350b47f8` · 3,282,671 bytes · `versionCode 7` / `1.0.6`) |
+| 웹 배포 | https://hw3238.github.io/fx-scalp-bot/ — `gh-pages` `b8999f2`(웹) · `87f40da`(APK), `index-BYuZX2Lt.js`(261,612 bytes) 서빙 · 배포 번들 토큰 0건 |
+| 공개 APK 경로 | https://hw3238.github.io/fx-scalp-bot/releases/fx-scalp-bot-public-v1.0.6.apk (`gh-pages` `87f40da`, HTTP 200 · 3,282,671 bytes) |
 
 스크린샷: `docs/screenshots/01-cockpit.png`(1분봉·5분봉 카드·종목 신호 칩), `01-cockpit-full.png`, `10-report-v106.png`(1분봉·5분봉 풀·OOS·교체), `08-live-real-account.png`
 
@@ -39,7 +40,8 @@
 | 엔진 단위 검증 | `npm run check:engine` — **152항목 전부 통과** (1m/5m 합성·정렬, 기법 5종 신호 발생, 풀 점수 계산, 승률 판정(50%·3연패·PF)·쿨다운·교체 선택, 기법 청산(익절/본전/추적)·가상 데모 MTF·주문 경로) |
 | 타입·번들 | `tsc -b` 오류 0 · `vite build` 성공 (JS 253.45 kB / gzip ~84 kB) |
 | Playwright E2E | **60항목 통과**, 콘솔 에러 0 (390×844) — 매매기법 카드·5종 목록·수동 변경 반영·새로고침 후 이력 유지·리포트 풀/OOS/교체 카드·설정 연속 추가 진입 토글(기본 꺼짐) |
-| 기본값 마이그레이션 | v1.0.5까지 저장된 '다수 진입 꺼짐' 설정은 첫 실행에서 한 번만 켜진다(`fxs.stacking.v106` 마커) |
+| 기본값 | 1분봉 기본 기법 = VWAP 이격 회귀(풀 1위), 5분봉 = EMA20 눌림 반등. v1.0.5까지 저장된 '다수 진입 꺼짐'은 첫 실행에서 한 번만 켜진다(`fxs.stacking.v106` 마커) |
+| 데모 동작 확인 | 가상 데모 2초 폴링 110초 관찰 — 골드 1분봉 **12단**·비트코인 5분봉 **7단**까지 쌓인 뒤 각각 전량 청산(수익 확정 +215.90 USD / 손절 한도). 두 채널 동시 보유·다수 진입·빠른 일괄 청산이 실제 화면에서 동작함을 확인 |
 | 실계좌 라이브 | `node scripts/live-real-check.mjs` — **26항목 통과**: GOLD·BITCOIN·EURUSD 1분봉/5분봉 상태, 활성 기법(볼린저+RSI 반전), 자동 교체 조건, `historical-market-data` 1m·5m 200, `current-candles/1m·5m` 200, 4xx/5xx 0건, 시세 실패 로그 0건 (`docs/screenshots/08-live-real-account.png`) |
 | Android | `FxApi.candles(symbol, timeframe, limit)` 로 1m/5m 조회 · `FxStrategy.java`(기법 5종·신호·백테스트 점수·판정) 신규 · `FxAutoTradeService` 가 8초마다 1m+5m으로 진입/청산/자동 교체 · 플러그인이 실행 기법을 서비스에 전달. JVM 하네스로 기법 신호·점수·판정 계산 확인 |
 | 공개 APK 토큰 | 없음 (bundled js 토큰 문자열 0건) |
