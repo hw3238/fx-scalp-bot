@@ -7,9 +7,11 @@ export interface SymbolMeta {
   name: string;
   glyph: string;
   accent: string;
-  /** MetaApi(MT5) 에서 쓰는 심볼명. 브로커마다 다를 수 있어 설정에서 덮어쓸 수 있다. */
+  /** MetaApi(MT5) 실계좌에서 실제로 존재하는 심볼명. 브로커마다 다르므로 설정에서 덮어쓸 수 있다. */
   defaultSymbol: string;
-  /** 1랏당 계약 크기 (XAU 100oz, BTC 1BTC, EUR 100,000) */
+  /** 휴장일 대체 심볼 (FxPro-MT5: GOLD는 주말 휴장 · GOLD365는 주말 전용) */
+  weekendSymbol?: string;
+  /** 1랏당 계약 크기 (골드 100oz, 비트코인 1BTC, 유로 100,000) */
   contractSize: number;
   digits: number;
   /** 첫 진입 랏 */
@@ -17,25 +19,63 @@ export interface SymbolMeta {
   /** 최소 호가 단위 */
   lotStep: number;
   minLot: number;
+  /**
+   * FxPro-MT5(515860831) 실계좌 `current-price`에서 읽은 왕복 스프레드 (가격 단위).
+   * 실계좌를 연결하지 않은 가상 데모·백테스트도 이 값을 쓴다.
+   */
+  spread: number;
+  /** 스프레드 측정 출처·시각 */
+  spreadNote: string;
 }
+
+const MEASURED = 'FxPro-MT5(515860831) current-price ask−bid, 2026-11-28 12:13 KST';
 
 export const SYMBOLS: Record<SymbolKey, SymbolMeta> = {
   XAUUSD: {
     key: 'XAUUSD', name: '골드', glyph: 'Au', accent: '#D8B26A',
-    defaultSymbol: 'XAUUSD', contractSize: 100, digits: 2,
+    defaultSymbol: 'GOLD', weekendSymbol: 'GOLD365', contractSize: 100, digits: 2,
     baseLot: 0.02, lotStep: 0.01, minLot: 0.01,
+    spread: 0.34, spreadNote: `${MEASURED} · GOLD bid 3645.37 / ask 3645.71`,
   },
   BTCUSD: {
     key: 'BTCUSD', name: '비트코인', glyph: '₿', accent: '#E0A24C',
-    defaultSymbol: 'BTCUSD', contractSize: 1, digits: 1,
+    defaultSymbol: 'BITCOIN', contractSize: 1, digits: 1,
     baseLot: 0.13, lotStep: 0.01, minLot: 0.01,
+    spread: 15, spreadNote: `${MEASURED} · BITCOIN bid 59951.45 / ask 59966.45`,
   },
   EURUSD: {
     key: 'EURUSD', name: '유로', glyph: '€', accent: '#7C9DF5',
     defaultSymbol: 'EURUSD', contractSize: 100000, digits: 5,
     baseLot: 0.07, lotStep: 0.01, minLot: 0.01,
+    spread: 0.00007, spreadNote: `${MEASURED} · EURUSD bid 1.09347 / ask 1.09354`,
   },
 };
+
+/** 휴장 대체 심볼의 실측 스프레드 (골드 주말용 GOLD365 = $0.45/oz 왕복) */
+export const ALTERNATE_SYMBOLS: Partial<Record<SymbolKey, { symbol: string; spread: number; note: string }>> = {
+  XAUUSD: {
+    symbol: 'GOLD365',
+    spread: 0.45,
+    note: 'FxPro-MT5(515860831) current-price ask−bid, 2026-11-28 12:14 KST · GOLD365 bid 3670.26 / ask 3670.71',
+  },
+};
+
+/** 화면·가상 데모가 함께 쓰는 스프레드 값 (가격 단위, 왕복) */
+export function spreadFor(key: SymbolKey, brokerSymbol?: string): number {
+  const alt = ALTERNATE_SYMBOLS[key];
+  if (alt && brokerSymbol && brokerSymbol.trim().toUpperCase() === alt.symbol) return alt.spread;
+  return SYMBOLS[key].spread;
+}
+
+export interface SpreadQuote {
+  symbol: string;
+  bid: number;
+  ask: number;
+  /** ask − bid (가격 단위, 왕복) */
+  spread: number;
+  at: number;
+  source: 'live' | 'preset';
+}
 
 export interface Position {
   id: string;
@@ -131,7 +171,12 @@ export interface AppSettings {
   mode: AccountMode;
   region: string;
   enabled: Record<SymbolKey, boolean>;
+  /** 브로커 심볼명 (FxPro-MT5 실계좌 기준: GOLD · BITCOIN · EURUSD) */
   symbolMap: Record<SymbolKey, string>;
+  /** 휴장(주말)에 쓸 대체 심볼명 — 골드는 GOLD365 */
+  weekendSymbolMap: Record<SymbolKey, string>;
+  /** 휴장일에 대체 심볼로 자동 전환할지 */
+  useWeekendSymbol: boolean;
   pollSec: number;
   autoTrade: boolean;
 }
@@ -150,9 +195,18 @@ export const DEFAULT_SETTINGS: AppSettings = {
   mode: 'live',
   region: 'london',
   enabled: { XAUUSD: true, BTCUSD: true, EURUSD: false },
-  symbolMap: { XAUUSD: 'XAUUSD', BTCUSD: 'BTCUSD', EURUSD: 'EURUSD' },
+  symbolMap: { XAUUSD: 'GOLD', BTCUSD: 'BITCOIN', EURUSD: 'EURUSD' },
+  weekendSymbolMap: { XAUUSD: 'GOLD365', BTCUSD: '', EURUSD: '' },
+  useWeekendSymbol: true,
   pollSec: 3,
   autoTrade: false,
+};
+
+/** v1.0.2까지 쓰던 브로커 심볼명 — 이 계좌에는 존재하지 않는다(XAUUSD·BTCUSD 404). */
+export const LEGACY_SYMBOL_NAMES: Partial<Record<SymbolKey, string[]>> = {
+  XAUUSD: ['', 'XAUUSD'],
+  BTCUSD: ['', 'BTCUSD'],
+  EURUSD: [''],
 };
 
 export interface LogEntry {

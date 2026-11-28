@@ -49,12 +49,20 @@ public class FxAutoTradeService extends Service {
     private static final Map<String, Double> CONTRACT = new HashMap<>();
     private static final Map<String, Integer> DIGITS = new HashMap<>();
     static {
+        // FxPro-MT5(515860831) 실계좌의 실제 심볼명과 계약 단위.
+        CONTRACT.put("GOLD", 100.0);
+        CONTRACT.put("GOLD365", 100.0);
+        CONTRACT.put("BITCOIN", 1.0);
+        CONTRACT.put("EURUSD", 100000.0);
+        // v1.0.2까지 쓰던 이름(이 계좌에는 없음) — 남아 있는 포지션 해석용
         CONTRACT.put("XAUUSD", 100.0);
         CONTRACT.put("BTCUSD", 1.0);
-        CONTRACT.put("EURUSD", 100000.0);
+        DIGITS.put("GOLD", 2);
+        DIGITS.put("GOLD365", 2);
+        DIGITS.put("BITCOIN", 2);
+        DIGITS.put("EURUSD", 5);
         DIGITS.put("XAUUSD", 2);
         DIGITS.put("BTCUSD", 1);
-        DIGITS.put("EURUSD", 5);
     }
 
     @Override
@@ -94,7 +102,7 @@ public class FxAutoTradeService extends Service {
         String token = sp.getString(KEY_TOKEN, "");
         String accountId = sp.getString(KEY_ACCOUNT, "");
         String region = sp.getString(KEY_REGION, "london");
-        String symbolsCsv = sp.getString(KEY_SYMBOLS, "XAUUSD,BTCUSD");
+        String symbolsCsv = sp.getString(KEY_SYMBOLS, "GOLD,BITCOIN");
         if (token.isEmpty() || accountId.isEmpty()) {
             lastLine = "토큰 또는 계좌 ID가 없습니다";
             return;
@@ -137,7 +145,7 @@ public class FxAutoTradeService extends Service {
         }
 
         for (String symbol : enabled) {
-            double contract = CONTRACT.getOrDefault(symbol, 100.0);
+            double contract = CONTRACT.getOrDefault(symbol, 1.0);
             JSONArray candles = api.candles(symbol, 120);
             int n = candles.length();
             double[] opens = new double[n], closes = new double[n], high = new double[n], low = new double[n];

@@ -14,7 +14,10 @@ if [ -n "$TOKEN" ] && grep -qF "$TOKEN" dist/assets/*.js 2>/dev/null; then
   exit 1
 fi
 if ! grep -q "즉시 진입\|단수 무제한" dist/assets/*.js 2>/dev/null; then
-  echo "경고: 번들에서 v1.0.2 문구를 찾지 못했습니다. 빌드를 확인하세요." >&2
+  echo "경고: 번들에서 v1.0.3 문구를 찾지 못했습니다. 빌드를 확인하세요." >&2
+fi
+if ! grep -q "BITCOIN" dist/assets/*.js 2>/dev/null; then
+  echo "경고: 번들에 실계좌 심볼(BITCOIN)이 없습니다. v1.0.3 빌드인지 확인하세요." >&2
 fi
 
 WT="$(mktemp -d /tmp/ghp-deploy-XXXXXX)"

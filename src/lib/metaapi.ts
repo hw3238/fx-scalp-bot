@@ -174,12 +174,45 @@ export async function fetchPrice(opt: MetaApiOptions, symbol: string): Promise<{
   return { bid: num(p.bid), ask: num(p.ask), time: Date.parse(String(p.time ?? '')) || Date.now() };
 }
 
-export async function checkSymbol(opt: MetaApiOptions, symbol: string): Promise<{ found: boolean; name: string; contractSize: number }> {
-  const s = await request<{ symbol?: string; contractSize?: number }>(
-    opt,
-    `/users/current/accounts/${opt.accountId}/symbols/${encodeURIComponent(symbol)}`,
-  );
-  return { found: Boolean(s && s.symbol), name: String(s?.symbol ?? symbol), contractSize: num(s?.contractSize) };
+export interface SymbolSpec {
+  symbol: string;
+  contractSize: number;
+  minVolume: number;
+  volumeStep: number;
+  tickSize: number;
+}
+
+/**
+ * 심볼 명세. MetaApi 는 `/symbols/{symbol}/specification` 을 쓴다.
+ * (v1.0.2 의 `/symbols/{symbol}` 은 이 계좌에서 모든 심볼이 404 였다.)
+ */
+export async function fetchSymbolSpec(opt: MetaApiOptions, symbol: string): Promise<SymbolSpec> {
+  const s = await request<{
+    symbol?: string;
+    contractSize?: number;
+    minVolume?: number;
+    volumeStep?: number;
+    tickSize?: number;
+  }>(opt, `/users/current/accounts/${opt.accountId}/symbols/${encodeURIComponent(symbol)}/specification`);
+  return {
+    symbol: String(s?.symbol ?? symbol),
+    contractSize: num(s?.contractSize),
+    minVolume: num(s?.minVolume),
+    volumeStep: num(s?.volumeStep),
+    tickSize: num(s?.tickSize),
+  };
+}
+
+/** 심볼 존재 확인 — 명세를 먼저 보고, 막히면 현재가로 확인한다. */
+export async function checkSymbol(opt: MetaApiOptions, symbol: string): Promise<{ found: boolean } & SymbolSpec> {
+  try {
+    const spec = await fetchSymbolSpec(opt, symbol);
+    return { found: Boolean(spec.symbol) && spec.contractSize > 0, ...spec };
+  } catch {
+    const price = await fetchPrice(opt, symbol);
+    const found = price.bid > 0 && price.ask > 0;
+    return { found, symbol, contractSize: 0, minVolume: 0, volumeStep: 0, tickSize: 0 };
+  }
 }
 
 export async function openOrder(

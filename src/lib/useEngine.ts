@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { AccountSnapshot, AppSettings, Basket, ConnectionState, HistoryEntry, LogEntry, SymbolKey } from './types';
-import { SYMBOLS } from './types';
-import { MetaApiError, fetchPositions } from './metaapi';
+import type { AccountSnapshot, AppSettings, Basket, ConnectionState, HistoryEntry, LogEntry, SpreadQuote, SymbolKey } from './types';
+import { SYMBOLS, spreadFor } from './types';
+import { MetaApiError, fetchPositions, fetchPrice } from './metaapi';
 import { brokerFor } from './broker';
+import { SYMBOL_KEYS, isWeekend, resolveBrokerSymbols } from './symbols';
 import {
   ADD_ATR,
   MARGIN_USE,
@@ -28,6 +29,8 @@ export interface EngineState {
   candles: Partial<Record<SymbolKey, Candle[]>>;
   indicators: Partial<Record<SymbolKey, Indicators>>;
   signals: Partial<Record<SymbolKey, 'long' | 'short' | null>>;
+  /** 종목별 실제 스프레드 (실계좌는 current-price, 가상 데모는 실측 기본값) */
+  quotes: Partial<Record<SymbolKey, SpreadQuote>>;
   lastSync: number | null;
   busy: boolean;
 }
@@ -40,6 +43,7 @@ const initialState: EngineState = {
   candles: {},
   indicators: {},
   signals: {},
+  quotes: {},
   lastSync: null,
   busy: false,
 };
@@ -95,6 +99,8 @@ export function useEngine(
   const startingBaskets = useRef<Set<SymbolKey>>(new Set());
   const lastMarginWarn = useRef<Partial<Record<SymbolKey, number>>>({});
   const accountIdRef = useRef<string>(settings.activeAccountId);
+  const lastQuoteAt = useRef<Partial<Record<SymbolKey, number>>>({});
+  const weekendLogged = useRef<string>('');
 
   const log = useCallback(
     (level: LogEntry['level'], message: string) =>
@@ -113,13 +119,29 @@ export function useEngine(
     [log],
   );
 
+  // 휴장일에는 대체 심볼로 바뀐다(예: 주말 골드 GOLD365). 하루 단위로만 값이 바뀌므로 문자열 키로 고정한다.
+  const dayKey = isWeekend() ? 'weekend' : 'weekday';
+  const resolved = useMemo(
+    () => resolveBrokerSymbols(settings),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [settings.symbolMap, settings.weekendSymbolMap, settings.useWeekendSymbol, dayKey],
+  );
   const brokerSymbols = useMemo(() => {
     const map = {} as Record<SymbolKey, string>;
-    (Object.keys(SYMBOLS) as SymbolKey[]).forEach((k) => {
-      map[k] = (settings.symbolMap[k] || SYMBOLS[k].defaultSymbol).trim();
-    });
+    for (const k of SYMBOL_KEYS) map[k] = resolved[k].symbol;
     return map;
-  }, [settings.symbolMap]);
+  }, [resolved]);
+
+  useEffect(() => {
+    if (dayKey !== 'weekend' || weekendLogged.current === dayKey) return;
+    weekendLogged.current = dayKey;
+    const switched = SYMBOL_KEYS.filter((k) => resolved[k].weekend);
+    if (switched.length === 0) return;
+    log(
+      'info',
+      `주말 휴장 — ${switched.map((k) => `${SYMBOLS[k].name} ${resolved[k].base}→${resolved[k].symbol}`).join(', ')} 로 자동 전환했습니다.`,
+    );
+  }, [dayKey, log, resolved]);
 
   const enabledKeys = useMemo(
     () => (Object.keys(SYMBOLS) as SymbolKey[]).filter((k) => settings.enabled[k]),
@@ -218,6 +240,43 @@ export function useEngine(
       const broker = brokerFor(s);
       const account = await broker.account();
 
+      // 실제 스프레드 — 실계좌는 current-price 의 ask−bid, 가상 데모는 FxPro 실측 기본값.
+      // 8초에 한 번만 조회해 호출 한도를 지키고, 실패해도 매매를 막지 않는다.
+      const quoteKeys = new Set<SymbolKey>(enabledKeys);
+      for (const p of account.positions) {
+        for (const k of SYMBOL_KEYS) if (brokerSymbols[k] === p.symbol) quoteKeys.add(k);
+      }
+      const quoteUpdates: Partial<Record<SymbolKey, SpreadQuote>> = {};
+      for (const key of quoteKeys) {
+        const symbol = brokerSymbols[key];
+        if (s.mode === 'live') {
+          if (Date.now() - (lastQuoteAt.current[key] ?? 0) < 8000) continue;
+          lastQuoteAt.current[key] = Date.now();
+          try {
+            const acc = s.accounts.find((a) => a.id === s.activeAccountId) ?? s.accounts[0];
+            const q = await fetchPrice(
+              { token: s.token.trim(), accountId: (acc?.id ?? s.activeAccountId).trim(), region: s.region },
+              symbol,
+            );
+            if (q.ask > 0 && q.bid > 0) {
+              quoteUpdates[key] = {
+                symbol,
+                bid: q.bid,
+                ask: q.ask,
+                spread: Number((q.ask - q.bid).toFixed(6)),
+                at: Date.now(),
+                source: 'live',
+              };
+            }
+          } catch {
+            /* 스프레드 표시만 건너뛴다 */
+          }
+        } else {
+          const spread = spreadFor(key, symbol);
+          quoteUpdates[key] = { symbol, bid: 0, ask: 0, spread, at: Date.now(), source: 'preset' };
+        }
+      }
+
       // 시세(변동성)는 활성·보유 종목에 대해 주기적으로 갱신
       const needKeys = new Set<SymbolKey>(enabledKeys);
       for (const p of account.positions) {
@@ -253,6 +312,7 @@ export function useEngine(
         error: null,
         account,
         baskets,
+        quotes: Object.keys(quoteUpdates).length > 0 ? { ...prev.quotes, ...quoteUpdates } : prev.quotes,
         lastSync: Date.now(),
       }));
 
@@ -420,5 +480,5 @@ export function useEngine(
     return out;
   }, [state.baskets, state.candles, state.account]);
 
-  return { state, tick, connect, emergencyClose, closeOne, pnl, brokerSymbols, enabledKeys, baseLots };
+  return { state, tick, connect, emergencyClose, closeOne, pnl, brokerSymbols, resolved, enabledKeys, baseLots };
 }

@@ -20,7 +20,9 @@ import {
   trailPlan,
 } from '../src/lib/strategy';
 import type { Basket, Position, SymbolKey } from '../src/lib/types';
-import { SYMBOLS } from '../src/lib/types';
+import { DEFAULT_SETTINGS, SYMBOLS, spreadFor } from '../src/lib/types';
+import { keyForBrokerSymbol, migrateSettings, resolveBrokerSymbols, spreadText } from '../src/lib/symbols';
+import { VirtualBroker } from '../src/lib/broker';
 import type { Candle } from '../src/lib/metaapi';
 
 let fails = 0;
@@ -168,6 +170,56 @@ ok('모멘텀: 봉이 모자라면 false', momentumBreak([candle(1, 1, 0)], 'lon
 ok('가격: 롱 +손익은 위쪽', near(priceForPnl('long', 3659, unit, 238), 3660, 0.001), '');
 ok('가격: 숏 +손익은 아래쪽', near(priceForPnl('short', 3659, unit, 238), 3658, 0.001), '');
 ok('가격: 계약 단위 100(골드)', SYMBOLS.XAUUSD.contractSize === 100, '');
+
+// ── 9) 실계좌 심볼·스프레드 (v1.0.3) ───────────────────────────
+ok('심볼: 골드 기본 = GOLD', SYMBOLS.XAUUSD.defaultSymbol === 'GOLD', SYMBOLS.XAUUSD.defaultSymbol);
+ok('심볼: 비트코인 기본 = BITCOIN', SYMBOLS.BTCUSD.defaultSymbol === 'BITCOIN', SYMBOLS.BTCUSD.defaultSymbol);
+ok('심볼: 골드 주말 대체 = GOLD365', SYMBOLS.XAUUSD.weekendSymbol === 'GOLD365', String(SYMBOLS.XAUUSD.weekendSymbol));
+ok('스프레드: 골드 왕복 0.34', near(SYMBOLS.XAUUSD.spread, 0.34, 1e-9), String(SYMBOLS.XAUUSD.spread));
+ok('스프레드: 비트코인 왕복 15.00', near(SYMBOLS.BTCUSD.spread, 15, 1e-9), String(SYMBOLS.BTCUSD.spread));
+ok('스프레드: 유로 왕복 0.00007', near(SYMBOLS.EURUSD.spread, 0.00007, 1e-9), String(SYMBOLS.EURUSD.spread));
+ok('스프레드: 주말 골드 GOLD365 = 0.45', near(spreadFor('XAUUSD', 'GOLD365'), 0.45, 1e-9), String(spreadFor('XAUUSD', 'GOLD365')));
+ok('스프레드: 표기 — 골드 $0.34 · 유로 0.00007', spreadText('XAUUSD', 0.34) === '$0.34' && spreadText('EURUSD', 0.00007) === '0.00007', `${spreadText('XAUUSD', 0.34)} / ${spreadText('EURUSD', 0.00007)}`);
+
+const weekday = Date.parse('2026-11-25T05:00:00Z'); // 수요일
+const weekend = Date.parse('2026-11-28T05:00:00Z'); // 토요일
+const resolvedWeekday = resolveBrokerSymbols(DEFAULT_SETTINGS, weekday);
+const resolvedWeekend = resolveBrokerSymbols(DEFAULT_SETTINGS, weekend);
+ok('심볼 해석: 평일 골드 GOLD', resolvedWeekday.XAUUSD.symbol === 'GOLD' && !resolvedWeekday.XAUUSD.weekend, JSON.stringify(resolvedWeekday.XAUUSD));
+ok('심볼 해석: 주말 골드 GOLD365 자동 전환', resolvedWeekend.XAUUSD.symbol === 'GOLD365' && resolvedWeekend.XAUUSD.weekend, JSON.stringify(resolvedWeekend.XAUUSD));
+ok('심볼 해석: 주말에도 비트코인은 BITCOIN', resolvedWeekend.BTCUSD.symbol === 'BITCOIN' && !resolvedWeekend.BTCUSD.weekend, JSON.stringify(resolvedWeekend.BTCUSD));
+const noWeekend = resolveBrokerSymbols({ ...DEFAULT_SETTINGS, useWeekendSymbol: false }, weekend);
+ok('심볼 해석: 전환 끄면 주말에도 GOLD', noWeekend.XAUUSD.symbol === 'GOLD', noWeekend.XAUUSD.symbol);
+
+const migrated = migrateSettings({
+  ...DEFAULT_SETTINGS,
+  symbolMap: { XAUUSD: 'XAUUSD', BTCUSD: 'BTCUSD', EURUSD: 'EURUSD' },
+  weekendSymbolMap: undefined as unknown as Record<SymbolKey, string>,
+  useWeekendSymbol: undefined as unknown as boolean,
+});
+ok('마이그레이션: 저장된 XAUUSD → GOLD', migrated.symbolMap.XAUUSD === 'GOLD', migrated.symbolMap.XAUUSD);
+ok('마이그레이션: 저장된 BTCUSD → BITCOIN', migrated.symbolMap.BTCUSD === 'BITCOIN', migrated.symbolMap.BTCUSD);
+ok('마이그레이션: 주말 심볼 기본값 채움', migrated.weekendSymbolMap.XAUUSD === 'GOLD365' && migrated.useWeekendSymbol === true, JSON.stringify(migrated.weekendSymbolMap));
+ok('심볼 역매핑: GOLD365 → 골드', keyForBrokerSymbol('GOLD365') === 'XAUUSD', String(keyForBrokerSymbol('GOLD365')));
+ok('심볼 역매핑: BITCOIN → 비트코인', keyForBrokerSymbol('BITCOIN') === 'BTCUSD', String(keyForBrokerSymbol('BITCOIN')));
+
+// 가상 데모 체결: 롱은 ask 진입·bid 청산, 숏은 bid 진입·ask 청산 → 왕복 스프레드만큼 먼저 손실
+{
+  const vb = new VirtualBroker();
+  await vb.closeSymbol('XAUUSD');
+  await vb.closeSymbol('BITCOIN');
+  await vb.closeSymbol('EURUSD');
+  await vb.open('BITCOIN', 'long', 0.1, 't');
+  const pnlLong = await vb.closeSymbol('BITCOIN');
+  ok('가상 데모: 비트코인 롱 왕복 비용 = 스프레드 × 수량', near(pnlLong, -15 * 0.1, 0.001), String(pnlLong));
+  await vb.open('GOLD', 'short', 0.1, 't');
+  const pnlShort = await vb.closeSymbol('GOLD');
+  ok('가상 데모: 골드 숏 왕복 비용 = 0.34 × 0.1랏 × 100oz', near(pnlShort, -0.34 * 0.1 * 100, 0.01), String(pnlShort));
+  vb.configure(DEFAULT_SETTINGS, { XAUUSD: 0.45 });
+  await vb.open('GOLD365', 'long', 0.1, 't');
+  const pnlWeekend = await vb.closeSymbol('GOLD365');
+  ok('가상 데모: 주말 GOLD365도 0.45 스프레드로 체결', near(pnlWeekend, -0.45 * 0.1 * 100, 0.06), String(pnlWeekend));
+}
 
 if (fails) {
   console.error(`\n실패 ${fails}건`);

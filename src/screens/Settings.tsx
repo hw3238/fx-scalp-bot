@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import type { AccountRef, AppSettings, HistoryEntry, LogEntry, SymbolKey } from '../lib/types';
-import { SYMBOLS } from '../lib/types';
+import type { AccountRef, AppSettings, HistoryEntry, LogEntry } from '../lib/types';
+import { SYMBOLS, spreadFor } from '../lib/types';
 import type { useEngine } from '../lib/useEngine';
 import { checkSymbol, fetchAccount, MetaApiError } from '../lib/metaapi';
+import { legacySymbolWarnings, resolveBrokerSymbols, spreadText, SYMBOL_KEYS } from '../lib/symbols';
 import { money, signedMoney, timeHM, holdMinutes } from '../lib/format';
 
 interface Props {
@@ -56,11 +57,13 @@ export function Settings({ settings, onChange, engine, history, logs, notify, on
     try {
       const out: string[] = [];
       let allOk = true;
-      for (const key of Object.keys(SYMBOLS) as SymbolKey[]) {
-        const name = (settings.symbolMap[key] || SYMBOLS[key].defaultSymbol).trim();
+      const resolved = resolveBrokerSymbols(settings);
+      for (const key of SYMBOL_KEYS) {
+        const name = resolved[key].symbol;
         try {
           const res = await checkSymbol({ token: settings.token.trim(), accountId: settings.activeAccountId.trim(), region: settings.region }, name);
-          out.push(`${name} ${res.found ? '확인' : '없음'}`);
+          const size = res.contractSize ? ` (계약 ${res.contractSize.toLocaleString('en-US')})` : '';
+          out.push(`${name}${res.found ? ` 확인${size}` : ' 없음'}`);
           if (!res.found) allOk = false;
         } catch {
           out.push(`${name} 조회 실패`);
@@ -71,6 +74,14 @@ export function Settings({ settings, onChange, engine, history, logs, notify, on
     } finally {
       setTesting(false);
     }
+  };
+
+  const legacyNames = legacySymbolWarnings(settings);
+  const fixLegacy = () => {
+    const next = { ...settings.symbolMap };
+    for (const row of legacyNames) next[row.key] = row.fix;
+    onChange({ symbolMap: next });
+    notify('실계좌에 있는 심볼(GOLD·BITCOIN)로 바꿨습니다.');
   };
 
   const addAccount = () => {
@@ -241,26 +252,94 @@ export function Settings({ settings, onChange, engine, history, logs, notify, on
           </div>
         </div>
 
-        <details className="card tight">
-          <summary className="summary">심볼 이름 바꾸기</summary>
-          {(Object.keys(SYMBOLS) as SymbolKey[]).map((key) => (
-            <div className="field" key={key} style={{ marginTop: 12 }}>
-              <label htmlFor={`sym-${key}`}>{SYMBOLS[key].name}</label>
-              <input
-                id={`sym-${key}`}
-                className="input num"
-                value={settings.symbolMap[key]}
-                onChange={(e) => onChange({ symbolMap: { ...settings.symbolMap, [key]: e.target.value.toUpperCase() } })}
-                placeholder={SYMBOLS[key].defaultSymbol}
-                spellCheck={false}
-              />
+        <div className="section-title">심볼 · 스프레드</div>
+        <div className="card">
+          {legacyNames.length > 0 && (
+            <div className="status-box err" data-testid="legacy-symbol-warn" style={{ marginBottom: 12 }}>
+              {legacyNames.map((l) => `${SYMBOLS[l.key].name} ${l.value}`).join(' · ')} 은(는) FxPro-MT5(515860831)
+              실계좌에 없는 심볼입니다(404). 실계좌 연결 시 주문이 거절됩니다.
+              <div style={{ marginTop: 10 }}>
+                <button className="ghost-btn" style={{ marginTop: 0, padding: 10 }} type="button" onClick={fixLegacy} data-testid="fix-legacy">
+                  GOLD · BITCOIN으로 바꾸기
+                </button>
+              </div>
             </div>
-          ))}
-          <button className="ghost-btn" type="button" onClick={() => void runSymbolCheck()} disabled={testing || !settings.token || settings.mode === 'virtual'}>
-            심볼 확인
+          )}
+
+          {SYMBOL_KEYS.map((key) => {
+            const meta = SYMBOLS[key];
+            const symbol = (settings.symbolMap[key] || meta.defaultSymbol).trim().toUpperCase();
+            const quote = engine.state.quotes[key];
+            // 입력한 심볼과 오늘 실제로 쓰는 심볼이 다를 수 있다(주말 GOLD365). 같은 심볼일 때만 실시간 값을 쓴다.
+            const liveQuote = quote && quote.symbol === symbol && quote.source === 'live' ? quote : undefined;
+            const spread = liveQuote?.spread ?? spreadFor(key, symbol);
+            return (
+              <div key={key} style={{ paddingTop: 14 }}>
+                <div className="row" style={{ paddingTop: 0 }}>
+                  <div className="glyph" style={{ color: meta.accent }}>{meta.glyph}</div>
+                  <div className="row-main">
+                    <b>{meta.name}</b>
+                    <span className="num" data-testid={`set-spread-${key}`}>
+                      {liveQuote ? '실계좌 실시간' : 'FxPro 실측 기본값'} · 스프레드 {spreadText(key, spread)}
+                      {liveQuote && liveQuote.ask > 0 ? ` (${liveQuote.bid} / ${liveQuote.ask})` : ''}
+                    </span>
+                  </div>
+                </div>
+                <div className="field">
+                  <label htmlFor={`sym-${key}`}>브로커 심볼</label>
+                  <input
+                    id={`sym-${key}`}
+                    className="input num"
+                    value={settings.symbolMap[key]}
+                    onChange={(e) => onChange({ symbolMap: { ...settings.symbolMap, [key]: e.target.value.toUpperCase() } })}
+                    placeholder={meta.defaultSymbol}
+                    spellCheck={false}
+                  />
+                </div>
+                {meta.weekendSymbol && (
+                  <div className="field">
+                    <label htmlFor={`wsym-${key}`}>휴장(주말) 대체 심볼</label>
+                    <input
+                      id={`wsym-${key}`}
+                      className="input num"
+                      value={settings.weekendSymbolMap[key] ?? ''}
+                      onChange={(e) => onChange({ weekendSymbolMap: { ...settings.weekendSymbolMap, [key]: e.target.value.toUpperCase() } })}
+                      placeholder={meta.weekendSymbol}
+                      spellCheck={false}
+                    />
+                  </div>
+                )}
+              </div>
+            );
+          })}
+
+          <div className="row" style={{ borderTop: '1px solid var(--line)', marginTop: 10 }}>
+            <div className="row-main">
+              <b>주말 자동 전환</b>
+              <span>토·일에는 골드를 GOLD365로 주문 (스프레드 $0.45)</span>
+            </div>
+            <button
+              className="switch"
+              role="switch"
+              aria-checked={settings.useWeekendSymbol}
+              aria-label="주말 자동 전환"
+              data-testid="toggle-weekend"
+              onClick={() => onChange({ useWeekendSymbol: !settings.useWeekendSymbol })}
+              type="button"
+            >
+              <i />
+            </button>
+          </div>
+
+          <button className="ghost-btn" type="button" onClick={() => void runSymbolCheck()} disabled={testing || !settings.token || settings.mode === 'virtual'} data-testid="symbol-check">
+            {testing ? '확인 중…' : '심볼 확인'}
           </button>
-          {symbolCheck && <div className={`status-box ${symbolCheck.ok ? 'ok' : 'err'}`}>{symbolCheck.text}</div>}
-        </details>
+          {symbolCheck && <div className={`status-box ${symbolCheck.ok ? 'ok' : 'err'}`} data-testid="symbol-result">{symbolCheck.text}</div>}
+          <div className="hint">
+            스프레드는 FxPro-MT5(515860831) 실계좌 current-price의 ask−bid를 그대로 읽습니다. 실계좌를 연결하지 않아도
+            가상 데모·백테스트에 같은 실측값(골드 GOLD $0.34 · 비트코인 BITCOIN $15.00 · 유로 EURUSD 0.00007)을 씁니다.
+          </div>
+        </div>
 
         <div className="section-title">청산 기록</div>
         <div className="card">
@@ -308,7 +387,7 @@ export function Settings({ settings, onChange, engine, history, logs, notify, on
         </details>
 
         <div className="inline-note" style={{ marginTop: 20, justifyContent: 'center' }}>
-          스캘프 FX 1.0.2 · MetaApi REST · FxPro-MT5
+          스캘프 FX 1.0.3 · MetaApi REST · FxPro-MT5(515860831) · GOLD·BITCOIN 실측 스프레드 반영
         </div>
       </div>
     </>

@@ -90,3 +90,28 @@ if (fs.existsSync(v102Path)) {
 
 fs.writeFileSync(path.join(ROOT, 'src', 'data', 'backtest.json'), JSON.stringify(slim, null, 2));
 console.log(`src/data/backtest.json 생성 — 전략 ${slim.ranking.length}종, 종목별 ${slim.perSymbol.length}행, 크기 ${(fs.statSync(path.join(ROOT, 'src/data/backtest.json')).size / 1024).toFixed(1)}KB`);
+
+// v1.0.3 엔진(실계좌 실측 스프레드 반영) 검증 결과 — 있으면 함께 번들한다.
+const v103Path = path.join(ROOT, 'docs', 'backtest-v1.0.3.json');
+if (fs.existsSync(v103Path)) {
+  const v103 = JSON.parse(fs.readFileSync(v103Path, 'utf8'));
+  const slim103 = {
+    generatedAt: v103.generatedAt,
+    engine: v103.engine,
+    assumptions: v103.assumptions,
+    spreads: v103.spreads,
+    total: v103.total,
+    symbols: v103.symbols.map((r) => ({
+      symbol: r.symbol, brokerSymbol: r.brokerSymbol, spread: r.spread,
+      bars: r.bars, cycles: r.cycles, winRate: r.winRate, netUsd: r.netUsd, returnPct: r.returnPct,
+      mddPct: r.mddPct, profitFactor: r.profitFactor, avgHoldMin: r.avgHoldMin,
+      avgLegs: r.avgLegs, maxLegs: r.maxLegs, maxMarginPct: r.maxMarginPct,
+      wipedOut: r.wipedOut, reasons: r.reasons,
+      prevCost: { returnPct: r.prevCost.returnPct, cycles: r.prevCost.cycles, profitFactor: r.prevCost.profitFactor },
+      zero: { returnPct: r.zero.returnPct, cycles: r.zero.cycles, profitFactor: r.zero.profitFactor },
+    })),
+    sensitivity: v103.sensitivity,
+  };
+  fs.writeFileSync(path.join(ROOT, 'src', 'data', 'backtest-v103.json'), JSON.stringify(slim103, null, 2));
+  console.log(`src/data/backtest-v103.json 생성 — ${slim103.symbols.length}종목`);
+}

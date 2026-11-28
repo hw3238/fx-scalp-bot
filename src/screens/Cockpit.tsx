@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AppSettings, Basket, SymbolKey } from '../lib/types';
-import { SYMBOLS } from '../lib/types';
+import { SYMBOLS, spreadFor } from '../lib/types';
 import type { useEngine } from '../lib/useEngine';
+import { spreadText } from '../lib/symbols';
 import { money, num, signedMoney, timeAgo, timeHM } from '../lib/format';
 
 interface Props {
@@ -155,7 +156,7 @@ export function Cockpit({ settings, engine, onToggleSymbol, onToggleAuto, onEmer
         <div className="card">
           <div className="card-title">
             <h2>종목</h2>
-            <span className="aside">마진 풀활용 · 자동 랏 · 단수 무제한</span>
+            <span className="aside">마진 풀활용 · 단수 무제한 · 실측 스프레드</span>
           </div>
           <div className="rows">
             {(Object.keys(SYMBOLS) as SymbolKey[]).map((key) => {
@@ -163,17 +164,23 @@ export function Cockpit({ settings, engine, onToggleSymbol, onToggleAuto, onEmer
               const active = settings.enabled[key];
               const basket = state.baskets.find((b) => b.symbol === key);
               const lot = engine.baseLots[key];
+              const symbol = engine.resolved?.[key]?.symbol ?? settings.symbolMap[key] ?? meta.defaultSymbol;
+              const weekend = Boolean(engine.resolved?.[key]?.weekend);
+              const quote = state.quotes[key];
+              const spread = quote?.spread ?? spreadFor(key, symbol);
               return (
                 <div className="row" key={key}>
                   <div className="glyph" style={{ color: meta.accent }}>{meta.glyph}</div>
                   <div className="row-main">
                     <b>{meta.name}</b>
                     <span className="num">
-                      {settings.symbolMap[key] || meta.defaultSymbol}
+                      {symbol}
+                      <span data-testid={`spread-${key}`}> · 스프레드 {spreadText(key, spread)}</span>
                       {lot ? ` · 자동 ${num(lot, 2)}랏` : ''}
                       {basket ? ` · ${basket.legs.length}단 · ${signedMoney(basket.pnl)}` : ' · 대기'}
                     </span>
                   </div>
+                  {weekend && <span className="chip neutral">주말</span>}
                   <button
                     className="switch"
                     role="switch"
@@ -188,6 +195,13 @@ export function Cockpit({ settings, engine, onToggleSymbol, onToggleAuto, onEmer
                 </div>
               );
             })}
+          </div>
+          <div className="inline-note" style={{ marginTop: 4 }}>
+            <span>
+              실계좌(515860831)에는 XAUUSD·BTCUSD가 없어 골드는 GOLD, 비트코인은 BITCOIN으로 주문합니다.
+              골드는 주말에 GOLD가 휴장이라 GOLD365(스프레드 $0.45)로 자동 전환합니다.
+              스프레드는 실계좌 current-price의 ask−bid를 그대로 읽고, 가상 데모 체결에도 같은 값을 씁니다.
+            </span>
           </div>
         </div>
 

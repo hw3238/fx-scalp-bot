@@ -81,6 +81,11 @@ try {
   check('고정 목표 문구 없음', !cockpitAll.includes('자동 목표'), '');
   check('즉시 진입 안내', cockpitAll.includes('즉시 진입') || cockpitAll.includes('단기 모멘텀'), '');
   check('포지션 개수 상한 문구 없음', !/최대\s*\d+\s*단/.test(cockpitAll), '');
+  check('실계좌 심볼명 표시(GOLD·BITCOIN)', cockpitAll.includes('GOLD') && cockpitAll.includes('BITCOIN'), '');
+  const goldSpread = await page.getByTestId('spread-XAUUSD').innerText();
+  check('골드 스프레드 표시', goldSpread.includes('스프레드') && /\$0\.(34|45)/.test(goldSpread), goldSpread);
+  const btcSpread = await page.getByTestId('spread-BTCUSD').innerText();
+  check('비트코인 스프레드 $15.00 표시', btcSpread.includes('$15.00'), btcSpread);
   await page.screenshot({ path: path.join(SHOTS, '01-cockpit.png') });
   await page.screenshot({ path: path.join(SHOTS, '01-cockpit-full.png'), fullPage: true });
 
@@ -132,6 +137,10 @@ try {
   check('리포트 1위 전략', reportText.includes('1위'), '');
   check('영문 파라미터 없음', !reportText.includes('Basket Target'), '');
   check('v1.0.2 엔진 검증 카드', await page.getByTestId('v102-check').isVisible());
+  check('v1.0.3 실측 스프레드 카드', await page.getByTestId('v103-check').isVisible());
+  const v103Text = await page.getByTestId('v103-check').innerText();
+  check('v1.0.3 카드에 실측 심볼·스프레드', v103Text.includes('GOLD') && v103Text.includes('BITCOIN') && v103Text.includes('$15.00'), v103Text.slice(0, 120));
+  check('진입 간격 민감도 표시', v103Text.includes('간격') || reportText.includes('간격 민감도'), '');
   check('즉시 진입 설명', reportText.includes('단기 모멘텀') && reportText.includes('0.2 ATR'), '');
   check('청산 방식 갱신', reportText.includes('되돌림 청산') && reportText.includes('고정 목표가'), '');
   check('리포트 포지션 상한 문구 없음', !/최대\s*\d+\s*단/.test(reportText), '');
@@ -147,6 +156,12 @@ try {
   check('설정 화면 미니멀(파라미터 스테퍼 없음)', !settingsText.includes('확인 주기'), '');
   check('데모 계좌 추가 버튼', await page.getByTestId('add-demo').isVisible());
   check('가상 데모 항목(설정)', settingsText.includes('가상 데모'), '');
+  const setGold = await page.getByTestId('set-spread-XAUUSD').innerText();
+  check('설정에 골드 스프레드·기본값 표기', setGold.includes('스프레드') && /\$0\.(34|45)/.test(setGold), setGold);
+  const setBtc = await page.getByTestId('set-spread-BTCUSD').innerText();
+  check('설정에 비트코인 스프레드 $15.00', setBtc.includes('$15.00'), setBtc);
+  check('주말 자동 전환 토글', await page.getByTestId('toggle-weekend').isVisible());
+  check('심볼 확인 버튼', await page.getByTestId('symbol-check').isVisible());
   await page.screenshot({ path: path.join(SHOTS, '03-settings.png') });
 
   // 연결 테스트 (토큰 없음 → 오류 메시지 방어 확인)

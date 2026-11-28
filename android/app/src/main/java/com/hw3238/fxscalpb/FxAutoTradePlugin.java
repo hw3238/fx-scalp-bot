@@ -58,7 +58,7 @@ public class FxAutoTradePlugin extends Plugin {
                 sb.append(broker);
             }
         }
-        return sb.length() == 0 ? "XAUUSD,BTCUSD" : sb.toString();
+        return sb.length() == 0 ? "GOLD,BITCOIN" : sb.toString();
     }
 
     @PluginMethod

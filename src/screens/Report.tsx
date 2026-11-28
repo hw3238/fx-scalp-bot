@@ -1,5 +1,6 @@
 import report from '../data/backtest.json';
 import v102 from '../data/backtest-v102.json';
+import v103 from '../data/backtest-v103.json';
 
 interface SymbolEngine {
   symbol: string;
@@ -21,6 +22,23 @@ const v102Data = v102 as unknown as {
   total: { netUsd: number; returnPct: number; cycles: number };
   symbols: SymbolEngine[];
 };
+
+interface SpreadEngine extends SymbolEngine {
+  brokerSymbol: string;
+  spread: { roundTrip: number; perSide: number; source: string };
+  netUsd: number;
+  prevCost: { returnPct: number; cycles: number; profitFactor: number };
+  zero: { returnPct: number; cycles: number; profitFactor: number };
+}
+
+const v103Data = v103 as unknown as {
+  generatedAt: string;
+  total: { real: { netUsd: number; returnPct: number }; prevCost: { netUsd: number; returnPct: number }; zero: { netUsd: number; returnPct: number } };
+  symbols: SpreadEngine[];
+  sensitivity: { symbol: string; addAtr: number; returnPct: number; cycles: number; profitFactor: number; mddPct: number }[];
+};
+
+const symbolName = (s: string) => (s === 'XAUUSD' ? '골드' : s === 'BTCUSD' ? '비트코인' : s === 'EURUSD' ? '유로' : s);
 
 interface Dataset { symbol: string; tf: string; bars: number; from: string; to: string }
 interface RankRow {
@@ -65,13 +83,14 @@ export function Report() {
 
       <div className="fade-in">
         <div className="card">
-          <span className="badge">현재 엔진 · v1.0.2</span>
+          <span className="badge">현재 엔진 · v1.0.3</span>
           <h3 style={{ marginTop: 10 }}>단기 모멘텀 즉시 진입 · 양방향 0.2 ATR 연속 스캘핑</h3>
           <p className="note" style={{ marginBottom: 0 }}>
             포지션이 없으면 볼린저·RSI 극단값을 기다리지 않고 단기 모멘텀(EMA 9/21 · 최신 마감봉 · 직전 봉 대비 · RSI)으로
             방향을 정해 바로 진입합니다. 이후 마지막 진입가에서 0.2 ATR 움직일 때마다 순행 피라미딩·역행 물타기를 가리지 않고
             한 단씩 이어 붙이며, 포지션 개수 상한 없이 가용 증거금이 0.01랏을 살 수 있는 한 계속 쌓습니다.
             고정 목표가 없이 합산 수익이 가동선을 넘으면 최고 수익을 따라 끌고 가다 꺾이는 순간 전량 일괄 청산합니다.
+            v1.0.3은 여기에 FxPro-MT5(515860831) 실계좌의 실제 심볼(GOLD·BITCOIN·EURUSD)과 실제 스프레드를 넣었습니다.
           </p>
         </div>
 
@@ -198,7 +217,59 @@ export function Report() {
           </p>
         </div>
 
-        <div className="section-title">v1.0.2 엔진 검증</div>
+        <div className="section-title">v1.0.3 실계좌 실측 스프레드 검증</div>
+        <div className="card" data-testid="v103-check">
+          {v103Data.symbols.map((r) => (
+            <div className="rank" key={r.symbol}>
+              <div className="rank-main">
+                <b>{symbolName(r.symbol)} <span style={{ color: 'var(--muted)', fontWeight: 500 }}>{r.brokerSymbol}</span></b>
+                <span className="num">
+                  스프레드 {r.symbol === 'EURUSD' ? r.spread.roundTrip.toFixed(5) : `$${r.spread.roundTrip.toFixed(2)}`} · {r.cycles}회 · 승률 {r.winRate.toFixed(1)}% · 손익비 {r.profitFactor.toFixed(2)} · 평균 {r.avgLegs}단
+                </span>
+              </div>
+              <div className="rank-val">
+                <b className={r.returnPct >= 0 ? 'pos' : 'neg'}>{r.returnPct >= 0 ? '+' : ''}{r.returnPct.toFixed(1)}%</b>
+                <span>최대 낙폭 {r.mddPct.toFixed(1)}%</span>
+              </div>
+            </div>
+          ))}
+          <div className="param-row">
+            <div className="param-label">
+              <b>비용 시나리오</b>
+              <span>
+                {v103Data.symbols.map((r) => `${symbolName(r.symbol)} 실측 ${r.returnPct}% · 이전 가정 ${r.prevCost.returnPct}% · 비용 0 ${r.zero.returnPct}%`).join(' ／ ')}
+              </span>
+            </div>
+          </div>
+          <p className="note">
+            FxPro-MT5(515860831) 실계좌의 current-price에서 읽은 ask−bid(골드 GOLD $0.34 · 비트코인 BITCOIN $15.00)를
+            편도로 나눠 진입·청산 양쪽에 그대로 넣은 결과입니다. XAUUSD·BTCUSD는 이 계좌에 없어 404였고, 실제 심볼명은 GOLD·BITCOIN입니다.
+            0.2 ATR 간격이 골드 약 $0.30으로 실제 스프레드보다 좁아, 촘촘한 연속 진입은 매 왕복마다 비용을 먼저 물고 시작합니다.
+            비용을 0으로 두어도 골드는 손익비 0.98로 손실이고, 비트코인은 마진 90% 복리로만 큰 플러스가 나옵니다.
+          </p>
+        </div>
+
+        <div className="card tight">
+          <div className="param-row" style={{ paddingTop: 4 }}>
+            <div className="param-label">
+              <b>진입 간격 민감도 (실측 스프레드 고정)</b>
+              <span>간격을 넓히면 골드 손실은 줄지만, 90% 마진 사용 때문에 낙폭은 여전히 큽니다</span>
+            </div>
+          </div>
+          {['XAUUSD', 'BTCUSD'].map((sym) => {
+            const rows = v103Data.sensitivity.filter((s) => s.symbol === sym);
+            return (
+              <div className="rank" key={sym}>
+                <div className="rank-main">
+                  <b>{symbolName(sym)}</b>
+                  <span className="num">{rows.map((s) => `${s.addAtr} ATR ${s.returnPct}%`).join(' · ')}</span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="section-title">v1.0.2 검증 (이전 비용 가정)</div>
         <div className="card" data-testid="v102-check">
           {v102Data.symbols.map((r) => (
             <div className="rank" key={r.symbol}>
@@ -216,10 +287,8 @@ export function Report() {
             </div>
           ))}
           <p className="note">
-            같은 5분봉에서 즉시 진입(단기 모멘텀)·양방향 0.2 ATR 연속 진입·마진 풀활용(자본 대비 최대 증거금 사용률 골드{' '}
-            {v102Data.symbols.find((s) => s.symbol === 'XAUUSD')?.maxMarginPct.toFixed(0) ?? '—'}%)·트레일링 청산으로 돌린 결과입니다.
-            청산 사유는 트레일링·모멘텀 꺾임·손절이며 고정 목표가는 쓰지 않습니다.
-            마진을 끝까지 쓰는 만큼 작은 변동에도 계좌가 크게 흔들립니다(최대 낙폭 참고).
+            같은 5분봉에서 즉시 진입(단기 모멘텀)·양방향 0.2 ATR 연속 진입·마진 풀활용·트레일링 청산으로 돌린 결과입니다.
+            이 카드는 v1.0.2의 비용 가정(골드 0.15/oz · 비트코인 1.2/BTC 편도)으로 돌린 값이라, 위 v1.0.3 실측 스프레드 결과와 비교해 보세요.
           </p>
         </div>
 

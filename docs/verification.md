@@ -1,5 +1,29 @@
 # 검증 기록
 
+## v1.0.3 — FxPro 실계좌 실측 심볼·스프레드 반영 (2026-11-28)
+
+| 항목 | 결과 |
+|---|---|
+| 실계좌 심볼 조회 | `GET /symbols` 2,014개 확인: `GOLD`·`GOLD365`·`BITCOIN`·`EURUSD` 존재, `XAUUSD`·`BTCUSD` **404** |
+| 실측 스프레드 | GOLD **$0.34** (3645.37/3645.71) · GOLD365 **$0.45** (3670.26/3670.71) · BITCOIN **$15.00** (59951.45/59966.45) · EURUSD **0.00007** (1.09347/1.09354) — 6회 연속 동일 |
+| 심볼 명세 | `GET /symbols/{symbol}/specification` — GOLD 100oz·BITCOIN 1BTC·EURUSD 100,000, 최소 0.01랏·호가 0.01, GOLD는 월~금 GOLD365는 토·일 세션 |
+| 엔진 단위 검증 | `npm run check:engine` — **85항목 전부 통과** (실심볼 매핑·주말 GOLD365 전환·설정 마이그레이션 XAUUSD→GOLD·가상 데모 왕복 스프레드 비용 포함) |
+| 타입·번들 | `tsc -b` 오류 0 · `vite build` 성공 (JS 217.75 kB / gzip 72.41 kB) |
+| Playwright E2E | **54항목 통과**, 콘솔 에러 0 (모바일 390×844). 종목별 스프레드 표시·설정 스프레드 패널·v1.0.3 리포트 카드 포함 |
+| 실측 스프레드 재검증 | 5분봉 4,000봉 · $10,000/100배 — 골드(GOLD $0.34) **−89.7%**(562회·PF 0.93·MDD 96.0%), 비트코인(BITCOIN $15.00) **−96.7%**(168회·PF 0.84·MDD 93.6%). 간격 민감도: 골드 1.2 ATR −5.5%, 비트코인 1.2 ATR −80.1% (`docs/backtest-report-v1.0.3.md`) |
+| 가상 데모 스프레드 | 비트코인 0.1랏 롱 즉시 청산 → **−$1.50**(= $15.00×0.1), 골드 0.1랏 숏 → **−$3.40**(= $0.34×0.1×100oz) |
+| 공개 APK 토큰 | 없음 (번들 내 토큰 문자열 0건, `grep`·zip 검사) |
+| APK | `fx-scalp-bot-public-v1.0.3.apk` (3,258,095 bytes · sha256 `d4815f32…eeacd695`) · `versionCode 4` / `versionName 1.0.3`, 서명 `CN=FX Scalp` (v1.0.0~v1.0.2와 동일 인증서 → 덮어쓰기 설치 가능) |
+| 개인 APK | `/workspace/downloads/fx-scalp-bot.apk` — 토큰 프리셋 포함(sha256 `46ce0f67…d3622d3` · 3,258,095 bytes), `versionCode 4` / `1.0.3` |
+| 웹 배포 | https://hw3238.github.io/fx-scalp-bot/ — `gh-pages` `76f7596`, `index-C3VmoLMU.js`(217.75 kB) 서빙 확인 · 라이브 E2E 7항목 통과 |
+| 배포 가드 | `scripts/deploy-pages.sh` 공개 빌드 검사(토큰·BITCOIN 문구) 후 푸시 · `build-apk.sh personal` 종료 시 공개 dist 복원 확인 |
+| Release | https://github.com/hw3238/fx-scalp-bot/releases/tag/v1.0.3 — 공개 APK 첨부 |
+| MetaApi 계좌 | `account-information` HTTP 200 · 515860831(FxPro Markets Ltd.) · 잔고·자기자본 **$0.00** · 레버리지 비정상값(2,000,000,000)은 100배로 방어 |
+
+스크린샷: `docs/screenshots/01-cockpit.png`(주말 GOLD365·스프레드 표시), `05-settings-symbols.png`, `07-report-v103.png`
+
+---
+
 ## v1.0.2 — 즉시 진입 · 양방향 무제한 연속 스캘핑 (2026-11-28)
 
 | 항목 | 결과 |

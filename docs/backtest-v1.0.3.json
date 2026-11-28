@@ -1,0 +1,357 @@
+{
+  "generatedAt": "2026-11-28T03:17:39.269Z",
+  "engine": "v1.0.3",
+  "spreads": {
+    "XAUUSD": {
+      "brokerSymbol": "GOLD",
+      "roundTrip": 0.34,
+      "digits": 2
+    },
+    "BTCUSD": {
+      "brokerSymbol": "BITCOIN",
+      "roundTrip": 15,
+      "digits": 2
+    },
+    "EURUSD": {
+      "brokerSymbol": "EURUSD",
+      "roundTrip": 0.00007,
+      "digits": 5
+    },
+    "XAUUSD_WEEKEND": {
+      "brokerSymbol": "GOLD365",
+      "roundTrip": 0.45,
+      "digits": 2
+    }
+  },
+  "assumptions": {
+    "START_BALANCE": 10000,
+    "LEVERAGE": 100,
+    "MARGIN_USE": 0.9,
+    "ADD_ATR": 0.2,
+    "entry": "단기 모멘텀 즉시 진입 (EMA 9/21 · 최신 마감봉 · 직전 봉 대비 · RSI)",
+    "add": "마지막 진입가 대비 ±0.2 ATR 양방향 · 단수 제한 없음 (가용 증거금만)",
+    "trail": "arm 0.5 ATR, giveBack 0.3 ATR, SL 1.2 ATR",
+    "cost": "FxPro-MT5(515860831) 실계좌 current-price ask−bid 를 그대로 사용 (편도 = 왕복/2, 진입·청산 양쪽 차감)",
+    "data": "Bitget USDT-M 5분봉 (XAUUSDT · BTCUSDT) 4,000봉"
+  },
+  "symbols": [
+    {
+      "symbol": "XAUUSD",
+      "brokerSymbol": "GOLD",
+      "spread": {
+        "roundTrip": 0.34,
+        "perSide": 0.17,
+        "source": "FxPro-MT5(515860831) current-price ask−bid · 2026-11-28 12:13 KST"
+      },
+      "bars": 4000,
+      "dataFrom": 1794619800000,
+      "dataTo": 1795825200000,
+      "real": {
+        "costPerSide": 0.17,
+        "trades": 562,
+        "cycles": 562,
+        "winRate": 48.93,
+        "netUsd": -8970.39,
+        "returnPct": -89.7,
+        "mddPct": 96.03,
+        "profitFactor": 0.93,
+        "avgWin": 430.77,
+        "avgLoss": -444.01,
+        "avgHoldMin": 34.9,
+        "avgLegs": 7.34,
+        "maxLegs": 20,
+        "maxMarginPct": 90,
+        "wipedOut": true,
+        "wipedOutAt": "2026-11-19T17:40:00.000Z",
+        "barsSurvived": 1626,
+        "reasons": {
+          "SL": 162,
+          "TRAIL": 399,
+          "END": 1
+        }
+      },
+      "prevCost": {
+        "costPerSide": 0.15,
+        "trades": 659,
+        "cycles": 659,
+        "winRate": 50.08,
+        "netUsd": -9192.11,
+        "returnPct": -91.92,
+        "mddPct": 96.39,
+        "profitFactor": 0.95,
+        "avgWin": 586.2,
+        "avgLoss": -615.92,
+        "avgHoldMin": 29.8,
+        "avgLegs": 7.22,
+        "maxLegs": 25,
+        "maxMarginPct": 90,
+        "wipedOut": true,
+        "wipedOutAt": "2026-11-20T14:30:00.000Z",
+        "barsSurvived": 1875,
+        "reasons": {
+          "SL": 185,
+          "TRAIL": 473,
+          "END": 1
+        }
+      },
+      "zero": {
+        "costPerSide": 0,
+        "trades": 1054,
+        "cycles": 1054,
+        "winRate": 53.04,
+        "netUsd": -9207.55,
+        "returnPct": -92.08,
+        "mddPct": 98.82,
+        "profitFactor": 0.98,
+        "avgWin": 1002.03,
+        "avgLoss": -1150.19,
+        "avgHoldMin": 18.6,
+        "avgLegs": 7.26,
+        "maxLegs": 23,
+        "maxMarginPct": 90,
+        "wipedOut": true,
+        "wipedOutAt": "2026-11-24T07:20:00.000Z",
+        "barsSurvived": 2936,
+        "reasons": {
+          "TRAIL": 784,
+          "SL": 268,
+          "MOMENTUM": 1,
+          "END": 1
+        }
+      },
+      "cycles": 562,
+      "winRate": 48.93,
+      "returnPct": -89.7,
+      "mddPct": 96.03,
+      "profitFactor": 0.93,
+      "avgHoldMin": 34.9,
+      "avgLegs": 7.34,
+      "maxLegs": 20,
+      "maxMarginPct": 90,
+      "wipedOut": true,
+      "netUsd": -8970.39,
+      "reasons": {
+        "SL": 162,
+        "TRAIL": 399,
+        "END": 1
+      }
+    },
+    {
+      "symbol": "BTCUSD",
+      "brokerSymbol": "BITCOIN",
+      "spread": {
+        "roundTrip": 15,
+        "perSide": 7.5,
+        "source": "FxPro-MT5(515860831) current-price ask−bid · 2026-11-28 12:13 KST"
+      },
+      "bars": 4000,
+      "dataFrom": 1794619800000,
+      "dataTo": 1795825200000,
+      "real": {
+        "costPerSide": 7.5,
+        "trades": 168,
+        "cycles": 168,
+        "winRate": 45.83,
+        "netUsd": -9668.18,
+        "returnPct": -96.68,
+        "mddPct": 93.58,
+        "profitFactor": 0.84,
+        "avgWin": 677.71,
+        "avgLoss": -679.69,
+        "avgHoldMin": 116.9,
+        "avgLegs": 6.9,
+        "maxLegs": 25,
+        "maxMarginPct": 90,
+        "wipedOut": true,
+        "wipedOutAt": "2026-11-15T18:20:00.000Z",
+        "barsSurvived": 488,
+        "reasons": {
+          "TRAIL": 111,
+          "SL": 56,
+          "END": 1
+        }
+      },
+      "prevCost": {
+        "costPerSide": 1.2,
+        "trades": 282,
+        "cycles": 282,
+        "winRate": 48.23,
+        "netUsd": -9704.94,
+        "returnPct": -97.05,
+        "mddPct": 96.76,
+        "profitFactor": 0.94,
+        "avgWin": 1029.89,
+        "avgLoss": -1025.82,
+        "avgHoldMin": 69.6,
+        "avgLegs": 6.36,
+        "maxLegs": 17,
+        "maxMarginPct": 89.9,
+        "wipedOut": true,
+        "wipedOutAt": "2026-11-16T16:25:00.000Z",
+        "barsSurvived": 752,
+        "reasons": {
+          "TRAIL": 197,
+          "SL": 84,
+          "END": 1
+        }
+      },
+      "zero": {
+        "costPerSide": 0,
+        "trades": 1629,
+        "cycles": 1629,
+        "winRate": 51.26,
+        "netUsd": 905113.89,
+        "returnPct": 9051.14,
+        "mddPct": 99.71,
+        "profitFactor": 1,
+        "avgWin": 1441005.94,
+        "avgLoss": -1514275.62,
+        "avgHoldMin": 12.1,
+        "avgLegs": 6.41,
+        "maxLegs": 31,
+        "maxMarginPct": 90,
+        "wipedOut": false,
+        "wipedOutAt": null,
+        "barsSurvived": 4000,
+        "reasons": {
+          "TRAIL": 1158,
+          "SL": 469,
+          "MOMENTUM": 1,
+          "END": 1
+        }
+      },
+      "cycles": 168,
+      "winRate": 45.83,
+      "returnPct": -96.68,
+      "mddPct": 93.58,
+      "profitFactor": 0.84,
+      "avgHoldMin": 116.9,
+      "avgLegs": 6.9,
+      "maxLegs": 25,
+      "maxMarginPct": 90,
+      "wipedOut": true,
+      "netUsd": -9668.18,
+      "reasons": {
+        "TRAIL": 111,
+        "SL": 56,
+        "END": 1
+      }
+    }
+  ],
+  "total": {
+    "real": {
+      "netUsd": -18638.57,
+      "returnPct": -93.19
+    },
+    "prevCost": {
+      "netUsd": -18897.05,
+      "returnPct": -94.49
+    },
+    "zero": {
+      "netUsd": 895906.34,
+      "returnPct": 4479.53
+    }
+  },
+  "sensitivity": [
+    {
+      "symbol": "XAUUSD",
+      "addAtr": 0.2,
+      "returnPct": -89.7,
+      "cycles": 562,
+      "winRate": 48.93,
+      "profitFactor": 0.93,
+      "mddPct": 96.03,
+      "wipedOut": true
+    },
+    {
+      "symbol": "XAUUSD",
+      "addAtr": 0.4,
+      "returnPct": -88.53,
+      "cycles": 1085,
+      "winRate": 50.41,
+      "profitFactor": 0.97,
+      "mddPct": 97.7,
+      "wipedOut": true
+    },
+    {
+      "symbol": "XAUUSD",
+      "addAtr": 0.6,
+      "returnPct": -69.64,
+      "cycles": 1389,
+      "winRate": 50.25,
+      "profitFactor": 0.98,
+      "mddPct": 96.91,
+      "wipedOut": false
+    },
+    {
+      "symbol": "XAUUSD",
+      "addAtr": 0.8,
+      "returnPct": -40.75,
+      "cycles": 1355,
+      "winRate": 50.04,
+      "profitFactor": 0.98,
+      "mddPct": 91.53,
+      "wipedOut": false
+    },
+    {
+      "symbol": "XAUUSD",
+      "addAtr": 1.2,
+      "returnPct": -5.54,
+      "cycles": 1381,
+      "winRate": 49.75,
+      "profitFactor": 1,
+      "mddPct": 57.94,
+      "wipedOut": false
+    },
+    {
+      "symbol": "BTCUSD",
+      "addAtr": 0.2,
+      "returnPct": -96.68,
+      "cycles": 168,
+      "winRate": 45.83,
+      "profitFactor": 0.84,
+      "mddPct": 93.58,
+      "wipedOut": true
+    },
+    {
+      "symbol": "BTCUSD",
+      "addAtr": 0.4,
+      "returnPct": -85.92,
+      "cycles": 181,
+      "winRate": 45.86,
+      "profitFactor": 0.84,
+      "mddPct": 95.42,
+      "wipedOut": true
+    },
+    {
+      "symbol": "BTCUSD",
+      "addAtr": 0.6,
+      "returnPct": -97.19,
+      "cycles": 171,
+      "winRate": 45.03,
+      "profitFactor": 0.7,
+      "mddPct": 91.32,
+      "wipedOut": true
+    },
+    {
+      "symbol": "BTCUSD",
+      "addAtr": 0.8,
+      "returnPct": -86.9,
+      "cycles": 466,
+      "winRate": 46.57,
+      "profitFactor": 0.85,
+      "mddPct": 94.6,
+      "wipedOut": true
+    },
+    {
+      "symbol": "BTCUSD",
+      "addAtr": 1.2,
+      "returnPct": -80.1,
+      "cycles": 1493,
+      "winRate": 47.96,
+      "profitFactor": 0.92,
+      "mddPct": 86.18,
+      "wipedOut": false
+    }
+  ]
+}
