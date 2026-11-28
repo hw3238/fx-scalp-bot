@@ -13,7 +13,7 @@
 | 공개 APK 토큰 | 없음 (번들 내 토큰 문자열 0건, `grep` 확인) |
 | APK | `fx-scalp-bot-public-v1.0.2.apk` (3,253,999 bytes · sha256 `b9b21d5e…cee6edc`) · `versionCode 3` / `versionName 1.0.2`, 서명 `CN=FX Scalp` (v1.0.0·v1.0.1과 동일 인증서 → 덮어쓰기 설치 가능) |
 | 개인 APK | `/workspace/downloads/fx-scalp-bot.apk` — 토큰 프리셋 포함(sha256 `9189f1b5…22058bc8`), `versionCode 3` / `1.0.2` |
-| 웹 배포 | https://hw3238.github.io/fx-scalp-bot/ — `gh-pages` 갱신 |
+| 웹 배포 | https://hw3238.github.io/fx-scalp-bot/ — `gh-pages` 갱신, `index-DUDbP6q8.js`(211,305 bytes) 서빙 확인 · 라이브 E2E 7항목 통과 |
 | Release | https://github.com/hw3238/fx-scalp-bot/releases/tag/v1.0.2 — 공개 APK 첨부 |
 | MetaApi 계좌 | `account-information` HTTP 200 · 계좌 515860831(FxPro Markets Ltd.) · 잔고 $0.00 · 레버리지 비정상값은 100배로 방어 |
 
