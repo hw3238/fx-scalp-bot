@@ -14,6 +14,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { loadSeries, SYMBOLS } from './backtest-scalp.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
@@ -115,7 +116,7 @@ const entryDir = (closes, bar) => {
 };
 
 /** costPerSide = 편도 스프레드(가격 단위). 진입·청산 양쪽에서 차감한다. */
-function run(symbol, candles, costPerSide, addAtr = ADD_ATR) {
+export function run(symbol, candles, costPerSide, addAtr = ADD_ATR) {
   const meta = SYMBOLS[symbol];
   const cs = meta.contractSize;
   const cost = costPerSide;
@@ -263,6 +264,8 @@ function run(symbol, candles, costPerSide, addAtr = ADD_ATR) {
   };
 }
 
+async function main() {
+
 const out = {
   generatedAt: new Date().toISOString(),
   engine: 'v1.0.3',
@@ -404,3 +407,9 @@ md.push('> 이 표는 전략을 바꾸자고 제안하는 값이 아니라, 실�
 md.push('', '> 실계좌 전 MT5 데모·가상 데모에서 같은 스프레드로 먼저 확인할 것. 스프레드는 세션·변동성에 따라 벌어진다.');
 fs.writeFileSync(path.join(DOCS, 'backtest-report-v1.0.3.md'), md.join('\n'));
 console.log('docs/backtest-report-v1.0.3.md 저장');
+}
+
+// 직접 실행할 때만 본 계산을 돌린다(다른 스크립트가 run() 만 가져다 쓰도록).
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  await main();
+}

@@ -180,6 +180,11 @@ export function Cockpit({ settings, engine, onToggleSymbol, onToggleAuto, onEmer
                       {basket ? ` · ${basket.legs.length}단 · ${signedMoney(basket.pnl)}` : ' · 대기'}
                     </span>
                   </div>
+                  {state.signals[key] && (
+                    <span className={`chip ${state.signals[key]}`} data-testid={`signal-${key}`}>
+                      {state.signals[key] === 'long' ? '매수 신호' : '매도 신호'}
+                    </span>
+                  )}
                   {weekend && <span className="chip neutral">주말</span>}
                   <button
                     className="switch"
@@ -201,8 +206,8 @@ export function Cockpit({ settings, engine, onToggleSymbol, onToggleAuto, onEmer
             if (issueKeys.length === 0) return null;
             return (
               <div className="status-box err" style={{ marginTop: 12 }} data-testid="feed-issue">
-                {issueKeys.map((k) => SYMBOLS[k].name).join('·')} 5분봉 이력을 받지 못해 진입 신호를 계산하지 못했습니다.
-                이 계좌는 현재가(current-price)와 현재 봉(current-candles)만 제공하고 캔들 이력(history)은 404입니다.
+                {issueKeys.map((k) => SYMBOLS[k].name).join('·')} 5분봉 조회가 막혀 진입 신호를 계산하지 못했습니다.
+                잠시 후 자동으로 다시 시도합니다. ({issueKeys.map((k) => state.feedIssues[k]).filter(Boolean)[0] ?? '—'})
                 가격·스프레드 표시는 정상입니다.
               </div>
             );

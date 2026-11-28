@@ -6,9 +6,9 @@ MetaApi(FxPro-MT5 515860831) 실계좌와 내장 가상 데모 계좌를 모두 
 
 - 웹: React + Vite + TypeScript (한국어 UI, 다크 미니멀)
 - 앱: Capacitor 6 Android (`com.hw3238.fxscalpb`), 백그라운드 감시 서비스 포함
-- 데이터: 백테스트는 Bitget 공개 선물 캔들(XAUUSDT·BTCUSDT) 실제 시세 사용
+- 데이터: 앱 실계좌 시세는 MetaApi 시세 전용 호스트(5분봉 이력 + 진행 중 봉), 백테스트는 Bitget 공개 선물 캔들(XAUUSDT·BTCUSDT) 실제 시세 사용
 
-## 실계좌 심볼 · 스프레드 (v1.0.3)
+## 실계좌 심볼 · 스프레드 (v1.0.3 ~ v1.0.4)
 
 FxPro-MT5(515860831)에는 `XAUUSD`·`BTCUSD`가 **없다**(`current-price` 404). 실제 심볼과 실측 스프레드는 다음과 같다.
 
@@ -34,14 +34,25 @@ FxPro-MT5(515860831)에는 `XAUUSD`·`BTCUSD`가 **없다**(`current-price` 404)
 
 자세한 비교표는 `docs/backtest-report.md`, 원본 수치는 `docs/backtest-report.json`.
 v1.0.1 엔진(마진 풀활용·트레일링)은 `docs/backtest-report-v1.0.1.md`, v1.0.2 엔진(즉시 진입·양방향 연속)은
-`docs/backtest-report-v1.0.2.md`, v1.0.3(실계좌 실측 스프레드)은 `docs/backtest-report-v1.0.3.md`에 있다.
+`docs/backtest-report-v1.0.2.md`, v1.0.3(실계좌 실측 스프레드)은 `docs/backtest-report-v1.0.3.md`, v1.0.4 참고(FxPro 자체 5분봉)는 `docs/backtest-report-fxpro-v1.0.4.md`에 있다.
 
 > **v1.0.3 실측 스프레드 결과(5분봉 4,000봉)**: 골드(GOLD $0.34) −89.7%, 비트코인(BITCOIN $15.00) −96.7%.
 > 0.2 ATR 간격(골드 약 $0.30)이 실제 왕복 스프레드보다 좁아 촘촘한 연속 진입이 비용을 먼저 물고 시작한다.
 > 간격을 1.2 ATR로 넓힌 진단에서는 골드 −5.5%, 비트코인 −80.1%였다. 동작·화면 검증용이며, 실계좌 운용 전
 > 데모에서 반드시 확인할 것.
 
-## 매매 구조 (v1.0.3 · 즉시 진입 · 양방향 연속 스캘핑)
+> **v1.0.4 참고(FxPro 자체 5분봉 3,000봉)**: 골드(GOLD) −86.1%, 비트코인(BITCOIN) −85.2%, 주말 골드(GOLD365) −83.7% —
+> 모두 자본 90% 소실로 중단. 데이터 구간·유동성이 Bitget 캔들과 달라 위 수치와 직접 비교하지 말 것.
+
+## 실계좌 5분봉 이력 (v1.0.4)
+
+- 과거 캔들: `https://mt-market-data-client-api-v1.{region}.agiliumtrade.ai/users/current/accounts/{id}/historical-market-data/symbols/{symbol}/timeframes/5m/candles`
+- 진행 중 봉: `https://mt-client-api-v1.{region}.agiliumtrade.ai/users/current/accounts/{id}/symbols/{symbol}/current-candles/5m`
+- 두 응답을 timestamp 기준으로 병합(같은 봉은 진행 중 봉으로 덮어씀)해 항상 120봉을 채운 뒤 진입 신호를 계산한다.
+- `mt-client-api-v1` 의 `historical-market-data` 는 404 이므로 쓰지 않는다(v1.0.3까지의 원인).
+- Android 백그라운드 서비스(`FxApi.java`)도 같은 호스트·병합 규칙을 쓴다.
+
+## 매매 구조 (v1.0.3 · v1.0.4에서 엔진 규칙 그대로 · 즉시 진입 · 양방향 연속 스캘핑)
 
 1. **즉시 진입** — 종목에 포지션이 없으면 볼린저·RSI 극단값을 기다리지 않고 단기 모멘텀(EMA 9/21, 현재가 위치,
    최신 마감봉 방향, 직전 봉 대비 변화, RSI)으로 방향을 정해 바로 첫 포지션을 잡는다. 중립이어도 최신 봉 방향으로 정한다.
@@ -81,8 +92,10 @@ npm run dev          # http://127.0.0.1:5180
 npm run backtest     # 실제 캔들 백테스트 → docs/backtest-report.json/.md
 npm run tune         # 우승 전략 파라미터 그리드 검증
 npm run e2e          # Playwright 검증 + 스크린샷(docs/screenshots)
-npm run check:engine # 엔진 계산 단위 검증
-node scripts/backtest-v103.mjs  # 실계좌 실측 스프레드 백테스트 → docs/backtest-v1.0.3.json
+npm run check:engine # 엔진 계산 단위 검증(캔들 병합 포함)
+npm run check:live-candles # 실계좌 5분봉 라이브 수신 검증(.env.local 토큰)
+node scripts/backtest-v103.mjs     # 실계좌 실측 스프레드 백테스트(Bitget 캔들) → docs/backtest-v1.0.3.json
+node scripts/backtest-fxpro.mjs   # FxPro 자체 5분봉 참고 백테스트 → docs/backtest-fxpro-v1.0.4.json
 ```
 
 ## APK 빌드

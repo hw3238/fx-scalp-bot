@@ -40,7 +40,7 @@ ALIGNED="$ROOT/.tmp/app-aligned-$MODE.apk"
 mkdir -p "$ROOT/.tmp"
 "$BUILD_TOOLS/zipalign" -f -p 4 "$UNSIGNED" "$ALIGNED"
 
-TARGET="$OUT_DIR/fx-scalp-bot-$MODE-v1.0.3.apk"
+TARGET="$OUT_DIR/fx-scalp-bot-$MODE-v1.0.4.apk"
 "$BUILD_TOOLS/apksigner" sign \
   --ks "$ROOT/android/keys/fxscalp-release.jks" \
   --ks-pass pass:fxscalp2026 --key-pass pass:fxscalp2026 \

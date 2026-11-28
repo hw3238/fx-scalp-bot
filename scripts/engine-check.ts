@@ -24,6 +24,7 @@ import { DEFAULT_SETTINGS, SYMBOLS, spreadFor } from '../src/lib/types';
 import { keyForBrokerSymbol, migrateSettings, resolveBrokerSymbols, spreadText } from '../src/lib/symbols';
 import { VirtualBroker } from '../src/lib/broker';
 import type { Candle } from '../src/lib/metaapi';
+import { mergeCandleRows, type RawCandle } from '../src/lib/metaapi';
 
 let fails = 0;
 const ok = (name: string, cond: boolean, detail = '') => {
@@ -219,6 +220,32 @@ ok('심볼 역매핑: BITCOIN → 비트코인', keyForBrokerSymbol('BITCOIN') =
   await vb.open('GOLD365', 'long', 0.1, 't');
   const pnlWeekend = await vb.closeSymbol('GOLD365');
   ok('가상 데모: 주말 GOLD365도 0.45 스프레드로 체결', near(pnlWeekend, -0.45 * 0.1 * 100, 0.06), String(pnlWeekend));
+}
+
+// ── 10) 캔들 이력 + 진행 중 봉 병합 (v1.0.4 — 실계좌 5분봉 이력 연결) ──
+{
+  const iso = (i: number) => new Date(Date.UTC(2026, 10, 28, 0, 0) + i * 300000).toISOString();
+  const raw = (i: number, close: number): RawCandle => ({ time: iso(i), open: close, high: close + 1, low: close - 1, close, tickVolume: 10 });
+
+  const hist120 = Array.from({ length: 120 }, (_, i) => raw(i, 100 + i));
+  const mergedSame = mergeCandleRows(hist120, raw(119, 999));
+  ok('캔들 병합: 같은 봉이면 개수 그대로 120', mergedSame.length === 120, String(mergedSame.length));
+  ok('캔들 병합: 같은 timestamp 는 진행 중 봉 값으로 덮어씀', mergedSame[119].c === 999, String(mergedSame[119].c));
+  ok('캔들 병합: 시간 오름차순', mergedSame.every((r, i) => i === 0 || r.t > mergedSame[i - 1].t), '');
+
+  const mergedNew = mergeCandleRows(hist120, raw(120, 500));
+  ok('캔들 병합: 새 진행 중 봉이면 121봉', mergedNew.length === 121, String(mergedNew.length));
+  ok('캔들 병합: 새 봉이 마지막', mergedNew[120].c === 500, String(mergedNew[120].c));
+
+  const withDup = [...hist120, raw(50, 777)];
+  const mergedDup = mergeCandleRows(withDup, null);
+  ok('캔들 병합: 중복 timestamp 제거', mergedDup.length === 120, String(mergedDup.length));
+  ok('캔들 병합: 중복은 나중 값', mergedDup.find((r) => r.t === Date.parse(iso(50)))?.c === 777, '');
+
+  const mergedBroken = mergeCandleRows([raw(0, 0), raw(1, 101), { ...raw(2, 102), close: 0 }], null);
+  ok('캔들 병합: close 0 봉은 버림', mergedBroken.length === 1 && mergedBroken[0].c === 101, JSON.stringify(mergedBroken));
+  ok('캔들 병합: 진행 중 봉이 없어도 이력 유지', mergeCandleRows(hist120, null).length === 120, '');
+  ok('캔들 병합: 이력이 비어도 진행 중 봉 하나', mergeCandleRows([], raw(7, 123)).length === 1, '');
 }
 
 if (fails) {

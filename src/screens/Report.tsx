@@ -83,14 +83,16 @@ export function Report() {
 
       <div className="fade-in">
         <div className="card">
-          <span className="badge">현재 엔진 · v1.0.3</span>
+          <span className="badge">현재 엔진 · v1.0.4</span>
           <h3 style={{ marginTop: 10 }}>단기 모멘텀 즉시 진입 · 양방향 0.2 ATR 연속 스캘핑</h3>
           <p className="note" style={{ marginBottom: 0 }}>
             포지션이 없으면 볼린저·RSI 극단값을 기다리지 않고 단기 모멘텀(EMA 9/21 · 최신 마감봉 · 직전 봉 대비 · RSI)으로
             방향을 정해 바로 진입합니다. 이후 마지막 진입가에서 0.2 ATR 움직일 때마다 순행 피라미딩·역행 물타기를 가리지 않고
             한 단씩 이어 붙이며, 포지션 개수 상한 없이 가용 증거금이 0.01랏을 살 수 있는 한 계속 쌓습니다.
             고정 목표가 없이 합산 수익이 가동선을 넘으면 최고 수익을 따라 끌고 가다 꺾이는 순간 전량 일괄 청산합니다.
-            v1.0.3은 여기에 FxPro-MT5(515860831) 실계좌의 실제 심볼(GOLD·BITCOIN·EURUSD)과 실제 스프레드를 넣었습니다.
+            v1.0.3은 여기에 FxPro-MT5(515860831) 실계좌의 실제 심볼(GOLD·BITCOIN·EURUSD)과 실제 스프레드를 넣었고,
+            v1.0.4는 실계좌 5분봉 이력을 MetaApi 시세 전용 호스트(historical-market-data)에서 받아 오도록 고쳐
+            실계좌에서도 진입 신호와 자동매매가 그대로 돌아갑니다(엔진 규칙·실측 스프레드는 v1.0.3과 동일).
           </p>
         </div>
 

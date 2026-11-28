@@ -387,7 +387,7 @@ export function Settings({ settings, onChange, engine, history, logs, notify, on
         </details>
 
         <div className="inline-note" style={{ marginTop: 20, justifyContent: 'center' }}>
-          스캘프 FX 1.0.3 · MetaApi REST · FxPro-MT5(515860831) · GOLD·BITCOIN 실측 스프레드 반영
+          스캘프 FX 1.0.4 · MetaApi REST · FxPro-MT5(515860831) · GOLD·BITCOIN 실측 스프레드 · 실계좌 5분봉 이력 연결
         </div>
       </div>
     </>

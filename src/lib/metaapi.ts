@@ -22,7 +22,7 @@ export class MetaApiError extends Error {
   }
 }
 
-interface RawCandle {
+export interface RawCandle {
   time?: string;
   brokerTime?: string;
   open: number;
@@ -53,19 +53,30 @@ export interface MetaApiOptions {
   region: string;
 }
 
+const regionOf = (region: string) => (region || 'london').trim().toLowerCase();
+
+/** 계좌·주문·현재가·현재 봉 — MetaApi 트레이딩 호스트 */
 function baseUrl(region: string) {
-  const r = (region || 'london').trim().toLowerCase();
-  return `https://mt-client-api-v1.${r}.agiliumtrade.ai`;
+  return `https://mt-client-api-v1.${regionOf(region)}.agiliumtrade.ai`;
 }
 
-async function request<T>(opt: MetaApiOptions, path: string, init: RequestInit = {}): Promise<T> {
+/**
+ * 5분봉 이력 — MetaApi 시세 전용 호스트 (v1.0.4)
+ * `mt-client-api-v1` 의 `historical-market-data/...` 는 404 이고,
+ * `mt-market-data-client-api-v1` 만 캔들 배열을 돌려준다. (GOLD·GOLD365·BITCOIN·EURUSD 200 OK)
+ */
+function marketDataUrl(region: string) {
+  return `https://mt-market-data-client-api-v1.${regionOf(region)}.agiliumtrade.ai`;
+}
+
+async function request<T>(opt: MetaApiOptions, path: string, init: RequestInit = {}, host?: string): Promise<T> {
   if (!opt.token) throw new MetaApiError('MetaApi 토큰이 없습니다. 설정에서 토큰을 입력해 주세요.', 0, 'NO_TOKEN');
   if (!opt.accountId) throw new MetaApiError('Account ID가 없습니다. 설정에서 계좌 ID를 입력해 주세요.', 0, 'NO_ACCOUNT');
 
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
   try {
-    const res = await fetch(`${baseUrl(opt.region)}${path}`, {
+    const res = await fetch(`${host ?? baseUrl(opt.region)}${path}`, {
       ...init,
       signal: ctrl.signal,
       headers: {
@@ -147,23 +158,90 @@ export async function fetchPositions(opt: MetaApiOptions): Promise<Position[]> {
   }));
 }
 
-export async function fetchCandles(opt: MetaApiOptions, symbol: string, timeframe = '5m', limit = 120): Promise<Candle[]> {
-  const rows = await request<RawCandle[]>(
-    opt,
-    `/users/current/accounts/${opt.accountId}/symbols/${encodeURIComponent(symbol)}/candles?timeframe=${timeframe}&limit=${limit}`,
-  );
-  if (!Array.isArray(rows)) return [];
-  return rows
-    .map((r) => ({
-      t: Date.parse(String(r.time ?? r.brokerTime ?? '')) || 0,
-      o: num(r.open),
-      h: num(r.high),
-      l: num(r.low),
-      c: num(r.close),
-      v: num(r.tickVolume ?? r.volume, 1),
-    }))
-    .filter((r) => r.c > 0)
+const candleKey = (r: RawCandle) => String(r.time ?? r.brokerTime ?? '');
+
+function toCandle(r: RawCandle): Candle {
+  return {
+    t: Date.parse(String(r.time ?? r.brokerTime ?? '')) || 0,
+    o: num(r.open),
+    h: num(r.high),
+    l: num(r.low),
+    c: num(r.close),
+    v: num(r.tickVolume ?? r.volume, 1),
+  };
+}
+
+/** 과거 캔들 — 시세 전용 호스트. limit 이 1,000을 넘으면 startTime 으로 거슬러 올라가 이어 붙인다. */
+async function fetchHistoricalCandles(
+  opt: MetaApiOptions,
+  symbol: string,
+  timeframe: string,
+  limit: number,
+): Promise<RawCandle[]> {
+  const page = 1000;
+  let collected: RawCandle[] = [];
+  let startTime: string | undefined;
+  while (collected.length < limit) {
+    const q = new URLSearchParams({ limit: String(Math.min(page, limit - collected.length)) });
+    if (startTime) q.set('startTime', startTime);
+    const rows = await request<RawCandle[]>(
+      opt,
+      `/users/current/accounts/${opt.accountId}/historical-market-data/symbols/${encodeURIComponent(symbol)}/timeframes/${encodeURIComponent(timeframe)}/candles?${q.toString()}`,
+      {},
+      marketDataUrl(opt.region),
+    );
+    if (!Array.isArray(rows) || rows.length === 0) break;
+    const firstTime = candleKey(rows[0]);
+    collected = [...rows, ...collected];
+    if (!firstTime || firstTime === startTime) break;
+    startTime = firstTime;
+    if (rows.length < page) break;
+  }
+  return collected;
+}
+
+/** 진행 중인 최신 봉 — 트레이딩 호스트의 current-candles */
+async function fetchCurrentCandle(opt: MetaApiOptions, symbol: string, timeframe: string): Promise<RawCandle | null> {
+  try {
+    const row = await request<RawCandle | RawCandle[]>(
+      opt,
+      `/users/current/accounts/${opt.accountId}/symbols/${encodeURIComponent(symbol)}/current-candles/${encodeURIComponent(timeframe)}`,
+    );
+    if (Array.isArray(row)) return row.length > 0 ? row[row.length - 1] : null;
+    return row && typeof row === 'object' && num(row.close) > 0 ? row : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 5분봉 이력 + 진행 중 봉 병합. 같은 timestamp 는 진행 중 봉(더 최신 close)으로 덮어쓴다.
+ * 순수 함수 — 네트워크 없이 단위 검증한다.
+ */
+export function mergeCandleRows(history: RawCandle[], current: RawCandle | null): Candle[] {
+  const byTime = new Map<string, RawCandle>();
+  for (const r of history) {
+    if (r && typeof r === 'object') byTime.set(candleKey(r), r);
+  }
+  if (current) byTime.set(candleKey(current), current);
+  const out = [...byTime.values()]
+    .map(toCandle)
+    .filter((r) => r.c > 0 && r.t > 0)
     .sort((a, b) => a.t - b.t);
+  // 같은 timestamp 가 두 번 들어오는 경로가 있어(브로커가 1초 오프셋 등) 시간 기준으로 한 번 더 정리한다. 뒤에 온 값을 남긴다.
+  return out.filter((r, i) => i === out.length - 1 || r.t !== out[i + 1].t);
+}
+
+/**
+ * 5분봉 이력 + 진행 중 봉 병합. 같은 timestamp 는 진행 중 봉(더 최신 close)으로 덮어쓴다.
+ * 이력이 짧아도(휴장·신규 상장) 항상 있는 만큼을 시간순으로 돌려준다.
+ */
+export async function fetchCandles(opt: MetaApiOptions, symbol: string, timeframe = '5m', limit = 120): Promise<Candle[]> {
+  const [history, current] = await Promise.all([
+    fetchHistoricalCandles(opt, symbol, timeframe, limit),
+    fetchCurrentCandle(opt, symbol, timeframe),
+  ]);
+  return mergeCandleRows(history, current);
 }
 
 export async function fetchPrice(opt: MetaApiOptions, symbol: string): Promise<{ bid: number; ask: number; time: number }> {
