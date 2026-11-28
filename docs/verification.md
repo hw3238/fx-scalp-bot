@@ -1,5 +1,30 @@
 # 검증 기록
 
+## v1.0.5 — 1분봉·5분봉 멀티타임프레임 · 고승률 기법 자동 교체 (2026-11-28)
+
+| 항목 | 결과 |
+|---|---|
+| 캔들 수집 | FxPro-MT5(515860831) **1분봉 19,981봉 × 4심볼**(GOLD 11-09~11-27 · GOLD365 10-10~11-28 · BITCOIN 11-14~11-28 · EURUSD 11-10~11-27) + 5분봉 2,998봉. `data/fxpro-1m·fxpro-5m`(git 제외) |
+| 기법 풀 백테스트 | 볼린저+RSI 반전 **71.6%** PF 1.11 +6.87% (264회) · VWAP 회귀 70.9% PF 1.08 +3.79% (189회) · Donchian 돌파 62.7% PF 1.17 +7.78% (126회) · EMA 눌림목 72.4% PF 1.01 +0.75% (467회) · 슈퍼트렌드 65.0% PF 1.04 +1.80% (160회) — 4종목 합산, 거래당 1% 위험, 왕복 스프레드 차감 (`docs/backtest-report-v1.0.5.md`) |
+| 종목별 최고 | GOLD EMA 눌림목 347회 **79.8%** PF 1.10 +7.35% · BITCOIN 슈퍼트렌드 39회 66.7% PF 1.67 +6.61% · BITCOIN 볼린저 76회 63.2% PF 1.45 +7.22% |
+| 변동성 게이트 | 1분봉 ATR < 스프레드×4~5 구간은 진입 제외 → GOLD365(스프레드 $0.45) 5~11회, EURUSD 1~9회만 성립. 실제 무대는 GOLD·BITCOIN |
+| 구간외(OOS) | 앞 70% 학습 / 뒤 30% 검증 — EMA 71.3%→74.1%(PF 0.99→1.05) · 볼린저 69.8%→73.7%(0.91→1.41) · 돌파 60.0%→66.7%(1.10→1.31) · 슈퍼트렌드 66.7%→62.3%(0.98→1.12) · VWAP 70.5%→75.0%(1.04→1.67, 12건) |
+| 파라미터 탐색 | 972조합 × 5기법 학습/검증 그리드 → `docs/tuning-v1.0.5.json` (익절 3.2 ATR · 손절 1.8 ATR · 본전 0.4 · 추적 0.5 · 보유 60분 · 변동성 4~5×) |
+| 엔진 단위 검증 | `npm run check:engine` — **152항목 전부 통과** (1m/5m 합성·정렬, 기법 5종 신호 발생, 풀 점수 계산, 승률 판정(50%·3연패·PF)·쿨다운·교체 선택, 기법 청산(익절/본전/추적)·가상 데모 MTF·주문 경로) |
+| 타입·번들 | `tsc -b` 오류 0 · `vite build` 성공 (JS 253.45 kB / gzip ~84 kB) |
+| Playwright E2E | **60항목 통과**, 콘솔 에러 0 (390×844) — 매매기법 카드·5종 목록·수동 변경 반영·새로고침 후 이력 유지·리포트 풀/OOS/교체 카드·설정 연속 추가 진입 토글(기본 꺼짐) |
+| 실계좌 라이브 | `node scripts/live-real-check.mjs` — **26항목 통과**: GOLD·BITCOIN·EURUSD 1분봉/5분봉 상태, 활성 기법(볼린저+RSI 반전), 자동 교체 조건, `historical-market-data` 1m·5m 200, `current-candles/1m·5m` 200, 4xx/5xx 0건, 시세 실패 로그 0건 (`docs/screenshots/08-live-real-account.png`) |
+| Android | `FxApi.candles(symbol, timeframe, limit)` 로 1m/5m 조회 · `FxStrategy.java`(기법 5종·신호·백테스트 점수·판정) 신규 · `FxAutoTradeService` 가 8초마다 1m+5m으로 진입/청산/자동 교체 · 플러그인이 실행 기법을 서비스에 전달. JVM 하네스로 기법 신호·점수·판정 계산 확인 |
+| 공개 APK 토큰 | 없음 (bundled js 토큰 문자열 0건) |
+| APK | `fx-scalp-bot-public-v1.0.5.apk` (3,278,575 bytes · sha256 `6ab67f5f…b6b3cdea`) · `versionCode 6` / `versionName 1.0.5` · 서명 `CN=FX Scalp` (v1.0.0~v1.0.4와 동일 인증서) |
+| 개인 APK | `/workspace/downloads/fx-scalp-bot.apk` — 토큰 프리셋 1건(sha256 `3124d047…6cae41f` · 3,278,575 bytes · `versionCode 6` / `1.0.5`) |
+| 웹 배포 | https://hw3238.github.io/fx-scalp-bot/ — `gh-pages` `a275338`, `index-DtwrJVUt.js`(253,451 bytes) 서빙 · 배포 번들 토큰 0건 |
+| 공개 APK 경로 | https://hw3238.github.io/fx-scalp-bot/releases/fx-scalp-bot-public-v1.0.5.apk (HTTP 200, `application/vnd.android.package-archive`) |
+| GitHub Release | **미생성** — 이 실행 환경의 GitHub CLI 토큰이 무효(401 Bad credentials). 태그 `v1.0.5`는 푸시됨. 복구 후 `gh release create v1.0.5 docs/release/fx-scalp-bot-public-v1.0.5.apk --title "스캘프 FX v1.0.5 — 1분봉·5분봉 기법 자동 교체" --notes-file docs/release-notes-v1.0.5.md` |
+
+스크린샷: `docs/screenshots/09-strategy-card.png`(매매기법 카드), `10-report-v105.png`(리포트 전체), `01-cockpit.png`, `02-report.png`, `03-settings.png`, `08-live-real-account.png`
+
+---
 ## v1.0.4 — 실계좌 5분봉 이력 연결 (2026-11-28)
 
 | 항목 | 결과 |

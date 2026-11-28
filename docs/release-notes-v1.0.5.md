@@ -65,8 +65,9 @@ v1.0.4까지는 5분봉 하나로 방향과 타점을 같이 봤습니다. v1.0.
 
 ## 설치
 
-- 공개 APK: `fx-scalp-bot-public-v1.0.5.apk` (서명 `CN=FX Scalp` — v1.0.0~v1.0.4와 같은 인증서, 덮어쓰기 설치)
-- 개인용 APK(토큰 프리셋): 현우님 기기용, 저장소·릴리스에 올리지 않음
+- 공개 APK: https://hw3238.github.io/fx-scalp-bot/releases/fx-scalp-bot-public-v1.0.5.apk (서명 `CN=FX Scalp` — v1.0.0~v1.0.4와 같은 인증서, 덮어쓰기 설치)
+- GitHub Release `v1.0.5` 는 이번 실행 환경의 GitHub 토큰이 무효(401)라 자동 생성하지 못했습니다. 태그는 푸시돼 있고, 토큰이 복구되면 위 공개 APK를 첨부해 릴리스를 만들 수 있습니다.
+- 개인용 APK(토큰 프리셋): 현우님 기기용, 저장소·릴리스에 올리지 않음 (`/workspace/downloads/fx-scalp-bot.apk`)
 
 ## 주의
 
