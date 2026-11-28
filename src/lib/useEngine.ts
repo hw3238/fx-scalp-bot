@@ -50,6 +50,7 @@ export function useEngine(
   const inFlight = useRef(false);
   const candleSeen = useRef<Partial<Record<SymbolKey, number>>>({});
   const indicatorsRef = useRef<Partial<Record<SymbolKey, Indicators>>>({});
+  const priceRef = useRef<Partial<Record<SymbolKey, number>>>({});
   const startingBaskets = useRef<Set<SymbolKey>>(new Set());
 
   const log = useCallback(
@@ -119,6 +120,8 @@ export function useEngine(
         const sig = entrySignal(candles);
         if (!sig) return null;
         indicatorsRef.current[key] = sig.ind;
+        const lastClose = candles[candles.length - 1]?.c;
+        if (Number.isFinite(lastClose)) priceRef.current[key] = lastClose as number;
         setState((prev) => ({
           ...prev,
           candles: { ...prev.candles, [key]: candles },
@@ -221,8 +224,7 @@ export function useEngine(
         if (!sig || !sig.side) continue;
         startingBaskets.current.add(key);
         try {
-          const cached = state.candles[key];
-          const refPrice = freshSignals[key]?.ind.close ?? cached?.[cached.length - 1]?.c ?? 0;
+          const refPrice = freshSignals[key]?.ind.close ?? priceRef.current[key] ?? 0;
           if (!(refPrice > 0)) continue;
           const volume = lotForLeg(key, 0, refPrice, account.equity);
           await broker.open(brokerSymbols[key], sig.side, volume, 'FXS entry');
