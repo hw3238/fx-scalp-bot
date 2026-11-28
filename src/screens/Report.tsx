@@ -65,9 +65,20 @@ export function Report() {
 
       <div className="fade-in">
         <div className="card">
+          <span className="badge">현재 엔진 · v1.0.2</span>
+          <h3 style={{ marginTop: 10 }}>단기 모멘텀 즉시 진입 · 양방향 0.2 ATR 연속 스캘핑</h3>
+          <p className="note" style={{ marginBottom: 0 }}>
+            포지션이 없으면 볼린저·RSI 극단값을 기다리지 않고 단기 모멘텀(EMA 9/21 · 최신 마감봉 · 직전 봉 대비 · RSI)으로
+            방향을 정해 바로 진입합니다. 이후 마지막 진입가에서 0.2 ATR 움직일 때마다 순행 피라미딩·역행 물타기를 가리지 않고
+            한 단씩 이어 붙이며, 포지션 개수 상한 없이 가용 증거금이 0.01랏을 살 수 있는 한 계속 쌓습니다.
+            고정 목표가 없이 합산 수익이 가동선을 넘으면 최고 수익을 따라 끌고 가다 꺾이는 순간 전량 일괄 청산합니다.
+          </p>
+        </div>
+
+        <div className="card">
           <div className="winner-head">
             <div>
-              <span className="badge">1위 · 채택 진입 기법</span>
+              <span className="badge">초기 진입 기법 비교 1위 (참고)</span>
               <h3 style={{ marginTop: 10 }}>{shortName(winner.name)}</h3>
             </div>
           </div>

@@ -52,6 +52,7 @@ ls -la "$TARGET"
 # 개인용 빌드는 토큰이 든 번들을 dist/·android assets 에 남긴다.
 # 그 상태로 gh-pages 에 배포되는 사고를 막기 위해, 끝나면 항상 공개용 번들로 되돌린다.
 if [ "$MODE" = "personal" ]; then
+  cd "$ROOT"
   npm run build >/dev/null
   TOKEN_CHECK="$(grep '^METAAPI_TOKEN=' .env.local 2>/dev/null | cut -d= -f2- | tr -d '\"' || true)"
   if [ -n "$TOKEN_CHECK" ] && grep -qF "$TOKEN_CHECK" dist/assets/*.js 2>/dev/null; then
