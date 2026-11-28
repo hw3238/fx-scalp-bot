@@ -375,7 +375,7 @@ for (const r of out.symbols) {
   md.push(`| ${r.symbol} | ${r.brokerSymbol} | ${r.spread.roundTrip} | ${r.cycles} | ${r.winRate}% | ${r.netUsd} USD | ${r.returnPct}% | ${r.mddPct}% | ${r.profitFactor} | ${r.avgHoldMin}분 | ${r.avgLegs} | ${r.maxLegs} |`);
 }
 for (const r of out.symbols) {
-  if (r.wipedOut) md.push('', `> ${r.symbol}: 자본 90% 소실로 ${r.wipedOutAt} (${r.barsSurvived}/${r.bars}봉)에서 중단.`);
+  if (r.real.wipedOut) md.push('', `> ${r.symbol}: 자본 90% 소실로 ${r.real.wipedOutAt} (${r.real.barsSurvived}/${r.bars}봉)에서 중단.`);
 }
 md.push('', `합계 순손익 ${out.total.real.netUsd} USD (${out.total.real.returnPct}%)`, '');
 md.push('## 비용 시나리오 비교', '');

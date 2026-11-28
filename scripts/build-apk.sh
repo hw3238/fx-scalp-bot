@@ -59,6 +59,12 @@ if [ "$MODE" = "personal" ]; then
     echo "경고: 공개용 dist 에 토큰이 남아 있습니다" >&2
     exit 1
   fi
+  # cp -r 은 대상 폴더가 있으면 그 안으로 복사한다 — 개인 번들이 남지 않게 지우고 다시 넣는다.
+  rm -rf android/app/src/main/assets/public
   cp -r dist android/app/src/main/assets/public
-  echo "공개용 dist 로 복원했습니다 (배포 안전)"
+  if grep -rqF "$TOKEN_CHECK" android/app/src/main/assets/public/assets/*.js 2>/dev/null; then
+    echo "경고: android assets 에 토큰이 남아 있습니다" >&2
+    exit 1
+  fi
+  echo "공개용 dist·android assets 로 복원했습니다 (배포 안전)"
 fi
