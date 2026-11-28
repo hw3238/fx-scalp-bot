@@ -13,7 +13,8 @@
     "e2e": "node scripts/e2e.mjs",
     "e2e:shots": "node scripts/shots.mjs",
     "build:personal": "tsc -b && vite build --mode personal",
-    "check:engine": "esbuild scripts/engine-check.ts --bundle --platform=node --format=esm --outfile=.tmp/engine-check.mjs --log-level=error && node .tmp/engine-check.mjs"
+    "check:engine": "esbuild scripts/engine-check.ts --bundle --platform=node --format=esm --outfile=.tmp/engine-check.mjs --log-level=error && node .tmp/engine-check.mjs",
+    "e2e:live": "node scripts/e2e-live.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^6.2.3",

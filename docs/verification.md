@@ -68,3 +68,14 @@
 | CORS | `access-control-allow-origin: *` (웹에서 직접 호출 가능) |
 
 → 실계좌 연동 검증은 MetaApi 대시보드에서 계좌 배포 후 가능. 그 전까지 MT5 데모/가상 데모로 동작.
+
+## 5. 배포 검증
+
+| 항목 | 결과 |
+|---|---|
+| 저장소 | https://github.com/hw3238/fx-scalp-bot (public, `main` 38… 커밋) |
+| Pages | https://hw3238.github.io/fx-scalp-bot/ — HTTP 200, 조종석/리포트/설정 렌더, 콘솔 에러 0 |
+| Release | https://github.com/hw3238/fx-scalp-bot/releases/tag/v1.0.0 — `fx-scalp-bot-public-v1.0.0.apk` (3,249,903 bytes) 첨부 |
+| 공개 APK 토큰 | 없음 (번들 내 토큰 문자열 0건) |
+| 개인 APK 토큰 | 포함 (`assets/public/assets/index-*.js`) — 저장소·릴리스 업로드 금지 |
+| 개인 APK 전달본 | `/workspace/downloads/fx-scalp-bot.apk` |
