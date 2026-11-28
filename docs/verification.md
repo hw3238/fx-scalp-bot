@@ -16,14 +16,14 @@
 | 게이트 민감도 (1분봉·주말GOLD365+BITCOIN) | VWAP −22.7%(1.2×) → −0.4%(4×), EMA −28.7% → −6.4%(4×), 돌파 −32.7% → +11.0%(6×) → **1분봉은 비용을 못 넘음. 5분봉만 운용 권장** |
 | 파라미터 탐색 | `npm run tune:v107` 120조합 × 10기법 → `docs/tuning-v1.0.7.json`. 1분봉은 승률 45%·낙폭 20% 위험 상한을 통과하는 조합이 없어 v1.0.6 청산 배수 유지(무리한 SL 확대 금지) |
 | 엔진 단위 검증 | `npm run check:engine` — **212항목 전부 통과** (무제한 레버리지·2e9 계산 유한값·증거금 우회·랏 폭주 방지·게이트 진단·tp/quick 제거·분봉 토글 기본값·MetaApi 응답 stub: freeMargin 누락 보정·401 한국어 안내·5xx 읽기 재시도·주문 POST 재시도 금지) |
-| 타입·번들 | `tsc -b` 오류 0 · `vite build` 성공 (JS 266,890 B / gzip 85,799 B, CSS 15,961 B) |
+| 타입·번들 | `tsc -b` 오류 0 · `vite build` 성공 (JS 266,890 B `index-BQ7t0_LG.js` / gzip 85,801 B, CSS 16,059 B) |
 | Playwright E2E | **94항목 통과**, 콘솔 에러 0 · 페이지 에러 0 (390×844). 1분봉/5분봉 토글 즉시 반영·새로고침 유지·보유 종목은 "청산만 감시" 표시, 기법 변경, 리포트, 설정, 전량 청산 확인 |
 | 실계좌 라이브 | `node scripts/live-real-check.mjs` — **35항목 통과**: 4xx/5xx **0건**, 콘솔 에러 0, `레버리지 무제한 (1:∞)`, 1분봉·5분봉 대기 사유 표시, 5분봉 게이트 미차단, `historical-market-data` 1m·5m 200, `current-candles/1m·5m` 200, 시세 실패 로그 0건 |
 | 배포 페이지 | `npm run e2e:live` — 배포된 https://hw3238.github.io/fx-scalp-bot/ 7항목 통과(리포트 v1.0.7 포함), 콘솔 에러 0 |
 | Android | `FxSignal` 무제한 레버리지·30배 랏 정규화, `FxStrategy` 파라미터 12개(tp 0·게이트 1.2/2.0·quick 제거)·점수 인덱스 정리, `FxAutoTradeService` NaN 보정·분봉 ON/OFF·꺼진 채널 청산 감시 유지, `FxAutoTradePlugin` `enable1m/enable5m` 저장 — `compileReleaseJavaWithJavac` 통과 |
-| APK | `fx-scalp-bot-public-v1.0.7.apk` (3,282,671 B · sha256 `1c7b56d3cc8ae3c8fe85a4171ebc41d102d92020183438e8ef479c6798e6c826`) · `versionCode 8` / `versionName 1.0.7` · 서명 `CN=FX Scalp`(v1.0.0~v1.0.6와 동일) · **토큰 0건**(APK 내 assets 검사) |
-| 개인 APK | `/workspace/downloads/fx-scalp-bot.apk` (3,286,767 B · sha256 `efd17e4d5eb4d3b51feb7cfdb486742bf52ebcda29f11d28aed5cb7570ded894`) — 토큰 프리셋 1건 포함 확인 |
-| 웹 배포 | `gh-pages` `67677a0`(웹) · `388766b`(APK) · `index-m9meJQqg.js`(266,890 B) 서빙 · 배포 번들 토큰 0건 |
+| APK | `fx-scalp-bot-public-v1.0.7.apk` (3,282,671 B · sha256 `74c2766f340b06896547206e4d965e8b65d541c50110a2ebf42b457aebe49295`) · `versionCode 8` / `versionName 1.0.7` · 서명 `CN=FX Scalp`(v1.0.0~v1.0.6와 동일) · **토큰 0건**(APK 내 assets 검사) |
+| 개인 APK | `/workspace/downloads/fx-scalp-bot.apk` (3,286,767 B · sha256 `d6877bd3e165ae4f7940039a02c1ad8488755c3279b9b5f43f25d877ccd5fb8c`) — 토큰 프리셋 1건 포함 확인 |
+| 웹 배포 | `gh-pages` `7a64b68`(웹) · `1dde52e`(APK) · `index-BQ7t0_LG.js`(266,890 B) 서빙 · 배포 번들 토큰 0건 |
 | 공개 APK 경로 | https://hw3238.github.io/fx-scalp-bot/releases/fx-scalp-bot-public-v1.0.7.apk (HTTP 200 · 3,282,671 B) |
 
 스크린샷: `docs/screenshots/01-cockpit.png`(분봉 토글·대기 사유), `01-cockpit-full.png`, `10-report-v106.png`, `08-live-real-account.png`(실계좌 · 레버리지 무제한)

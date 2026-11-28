@@ -188,6 +188,14 @@ export function Cockpit({ settings, engine, onToggleSymbol, onToggleTf, onToggle
                   <div className="tf-actions">
                     <span className={`chip ${on ? 'long' : 'neutral'}`} data-testid={`tf-state-${tf}`}>{on ? '켜짐' : '꺼짐'}</span>
                     <button
+                      className="ghost-btn small"
+                      type="button"
+                      data-testid={`strategy-picker-${tf}`}
+                      onClick={() => openPicker(tf)}
+                    >
+                      {pickerOpen === tf ? '닫기' : '기법 변경'}
+                    </button>
+                    <button
                       className="switch mini"
                       role="switch"
                       aria-checked={on}
@@ -197,14 +205,6 @@ export function Cockpit({ settings, engine, onToggleSymbol, onToggleTf, onToggle
                       type="button"
                     >
                       <i />
-                    </button>
-                    <button
-                      className="ghost-btn small"
-                      type="button"
-                      data-testid={`strategy-picker-${tf}`}
-                      onClick={() => openPicker(tf)}
-                    >
-                      {pickerOpen === tf ? '닫기' : '기법 변경'}
                     </button>
                   </div>
                 </div>
