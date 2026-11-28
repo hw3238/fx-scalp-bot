@@ -27,7 +27,8 @@
     "diagnose:live": "esbuild scripts/live-diagnose.ts --bundle --platform=node --format=esm --outfile=.tmp/live-diagnose.mjs --log-level=error && node .tmp/live-diagnose.mjs",
     "backtest:v108": "esbuild scripts/backtest-v108.ts --bundle --platform=node --format=esm --outfile=.tmp/backtest-v108.mjs --log-level=error && node .tmp/backtest-v108.mjs",
     "tune:v108": "esbuild scripts/tune-v108.ts --bundle --platform=node --format=esm --outfile=.tmp/tune-v108.mjs --log-level=error && node .tmp/tune-v108.mjs",
-    "e2e:update": "node scripts/update-e2e.mjs"
+    "e2e:update": "node scripts/update-e2e.mjs",
+    "e2e:zerogap": "node scripts/zerogap-demo.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^6.2.3",

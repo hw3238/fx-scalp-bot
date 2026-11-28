@@ -3,7 +3,7 @@
   "versionCode": 9,
   "apkUrl": "https://hw3238.github.io/fx-scalp-bot/releases/fx-scalp-bot-public-v1.0.8.apk",
   "notes": "무공백 연속 회전(청산 직후 0초 재진입) · 앱 내 APK 업데이트 · 실시간 단기 모멘텀 스캘프(선택) · 기본 기법은 실측 플러스 VWAP 회귀",
-  "publishedAt": "2026-11-28T07:40:08.531Z",
+  "publishedAt": "2026-11-28T07:52:47.193Z",
   "sizeBytes": 3290863,
-  "sha256": "3088f5f980ae3b410334039771e54ecf947cd0f4c0c572869b1cb589695fb94f"
+  "sha256": "a338bd863cfe440919ae1cf742e0d2cada10e59a9edb43d76c2f03ff728ab6d7"
 }

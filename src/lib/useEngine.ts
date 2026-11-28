@@ -872,13 +872,15 @@ export function useEngine(
           basketStrategyRef.current[id] = activeRef.current[entry.tf];
           delete closedAt.current[id];
           const ch = entry.tf === '1m' ? '1분봉' : '5분봉';
+          // 청산 후 20초 안에 같은 자리를 다시 채웠으면 '무공백 재진입'으로 센다(자동·수동 청산 공통).
+          const quickReentry = gapMs !== null && gapMs <= 20000;
           log(
             'trade',
             `${SYMBOLS[entry.key].name} ${ch} ${entry.side === 'long' ? '매수' : '매도'} 진입 · ${entry.lot}랏 · ${def.short} (${entry.tf} 신호)` +
-              (closedIds.has(id) && gapMs !== null ? ` — 청산 직후 ${(gapMs / 1000).toFixed(1)}초 공백 재진입` : ''),
+              (quickReentry ? ` — 청산 직후 ${(gapMs! / 1000).toFixed(1)}초 공백 재진입` : ''),
           );
-          if (closedIds.has(id) && gapMs !== null) {
-            setState((prev) => ({ ...prev, reentries: prev.reentries + 1, lastGapSec: Number((gapMs / 1000).toFixed(1)) }));
+          if (quickReentry) {
+            setState((prev) => ({ ...prev, reentries: prev.reentries + 1, lastGapSec: Number((gapMs! / 1000).toFixed(1)) }));
           }
         } catch (e) {
           delete entryGuard.current[id];
