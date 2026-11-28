@@ -76,16 +76,21 @@ public class FxApi {
         return raw.isEmpty() ? new JSONArray() : new JSONArray(raw);
     }
 
-    /**
-     * 5분봉 — 과거 이력은 시세 전용 호스트(historical-market-data),
-     * 진행 중 봉은 트레이딩 호스트(current-candles)에서 받아 시간순으로 병합한다.
-     * 같은 timestamp 는 진행 중 봉으로 덮어쓴다.
-     */
+    /** 5분봉 (이전 호출 호환) */
     public JSONArray candles(String symbol, int limit) throws Exception {
+        return candles(symbol, "5m", limit);
+    }
+
+    /**
+     * 캔들 — 과거 이력은 시세 전용 호스트(historical-market-data),
+     * 진행 중 봉은 트레이딩 호스트(current-candles)에서 받아 시간순으로 병합한다.
+     * 같은 timestamp 는 진행 중 봉으로 덮어쓴다. v1.0.5 는 1m·5m 둘 다 조회한다.
+     */
+    public JSONArray candles(String symbol, String timeframe, int limit) throws Exception {
         JSONArray history = new JSONArray();
         try {
             String path = "/users/current/accounts/" + accountId + "/historical-market-data/symbols/"
-                    + symbol + "/timeframes/5m/candles?limit=" + limit;
+                    + symbol + "/timeframes/" + timeframe + "/candles?limit=" + limit;
             String raw = request(marketBase, path, "GET", null);
             if (!raw.isEmpty()) history = new JSONArray(raw);
         } catch (IOException e) {
@@ -94,7 +99,7 @@ public class FxApi {
 
         JSONObject current = null;
         try {
-            String raw = request("/users/current/accounts/" + accountId + "/symbols/" + symbol + "/current-candles/5m", "GET", null);
+            String raw = request("/users/current/accounts/" + accountId + "/symbols/" + symbol + "/current-candles/" + timeframe, "GET", null);
             if (!raw.isEmpty()) {
                 JSONObject one = new JSONObject(raw);
                 if (one.has("close")) current = one;

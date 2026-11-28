@@ -1,0 +1,1420 @@
+{
+  "generatedAt": "2026-11-28T03:57:02.926Z",
+  "grid": {
+    "exitTf": [
+      "m1",
+      "m5"
+    ],
+    "tpAtr": [
+      1.6,
+      2.4,
+      3.2
+    ],
+    "slAtr": [
+      1,
+      1.3,
+      1.8
+    ],
+    "maxHoldBars": [
+      60,
+      120
+    ],
+    "minAtrSpread": [
+      3,
+      4,
+      5
+    ],
+    "beAtr": [
+      0,
+      0.4,
+      0.6
+    ],
+    "trailAtr": [
+      0.5,
+      0.7,
+      0.9
+    ]
+  },
+  "results": [
+    {
+      "id": "mtf-ema-pullback",
+      "name": "1m/5m MTF EMA 눌림목",
+      "best": {
+        "params": {
+          "exitTf": "m1",
+          "tpAtr": 3.2,
+          "slAtr": 1.8,
+          "maxHoldBars": 60,
+          "minAtrSpread": 5,
+          "beAtr": 0.4,
+          "trailAtr": 0.5,
+          "armAtr": 0.45,
+          "giveBackAtr": 0.3,
+          "cooldownBars": 10
+        },
+        "train": {
+          "trades": 249,
+          "winRate": 0.7068273092369478,
+          "pf": 0.9713615953159538,
+          "netPct": -1.6,
+          "mdd": 8.02
+        },
+        "test": {
+          "trades": 195,
+          "winRate": 0.7282051282051282,
+          "pf": 0.9969833196563094,
+          "netPct": -0.14000000000000012,
+          "mdd": 7.63
+        },
+        "score": 60.61,
+        "eligible": false
+      },
+      "top": [
+        {
+          "params": {
+            "exitTf": "m1",
+            "tpAtr": 3.2,
+            "slAtr": 1.8,
+            "maxHoldBars": 60,
+            "minAtrSpread": 5,
+            "beAtr": 0.4,
+            "trailAtr": 0.5,
+            "armAtr": 0.45,
+            "giveBackAtr": 0.3,
+            "cooldownBars": 10
+          },
+          "train": {
+            "trades": 249,
+            "winRate": 0.7068273092369478,
+            "pf": 0.9713615953159538,
+            "netPct": -1.6,
+            "mdd": 8.02
+          },
+          "test": {
+            "trades": 195,
+            "winRate": 0.7282051282051282,
+            "pf": 0.9969833196563094,
+            "netPct": -0.14000000000000012,
+            "mdd": 7.63
+          },
+          "score": 60.61,
+          "eligible": false
+        },
+        {
+          "params": {
+            "exitTf": "m1",
+            "tpAtr": 3.2,
+            "slAtr": 1.8,
+            "maxHoldBars": 120,
+            "minAtrSpread": 5,
+            "beAtr": 0.4,
+            "trailAtr": 0.5,
+            "armAtr": 0.45,
+            "giveBackAtr": 0.3,
+            "cooldownBars": 10
+          },
+          "train": {
+            "trades": 249,
+            "winRate": 0.7068273092369478,
+            "pf": 0.9713615953159538,
+            "netPct": -1.6,
+            "mdd": 8.02
+          },
+          "test": {
+            "trades": 195,
+            "winRate": 0.7282051282051282,
+            "pf": 0.9969833196563094,
+            "netPct": -0.14000000000000012,
+            "mdd": 7.63
+          },
+          "score": 60.61,
+          "eligible": false
+        },
+        {
+          "params": {
+            "exitTf": "m1",
+            "tpAtr": 2.4,
+            "slAtr": 1.8,
+            "maxHoldBars": 60,
+            "minAtrSpread": 5,
+            "beAtr": 0.4,
+            "trailAtr": 0.5,
+            "armAtr": 0.45,
+            "giveBackAtr": 0.3,
+            "cooldownBars": 10
+          },
+          "train": {
+            "trades": 249,
+            "winRate": 0.7068273092369478,
+            "pf": 0.9471920876439013,
+            "netPct": -2.9599999999999995,
+            "mdd": 8.89
+          },
+          "test": {
+            "trades": 196,
+            "winRate": 0.7295918367346939,
+            "pf": 1.0016897629058015,
+            "netPct": 0.08999999999999986,
+            "mdd": 7.65
+          },
+          "score": 60.05,
+          "eligible": false
+        },
+        {
+          "params": {
+            "exitTf": "m1",
+            "tpAtr": 2.4,
+            "slAtr": 1.8,
+            "maxHoldBars": 120,
+            "minAtrSpread": 5,
+            "beAtr": 0.4,
+            "trailAtr": 0.5,
+            "armAtr": 0.45,
+            "giveBackAtr": 0.3,
+            "cooldownBars": 10
+          },
+          "train": {
+            "trades": 249,
+            "winRate": 0.7068273092369478,
+            "pf": 0.9471920876439013,
+            "netPct": -2.9599999999999995,
+            "mdd": 8.89
+          },
+          "test": {
+            "trades": 196,
+            "winRate": 0.7295918367346939,
+            "pf": 1.0016897629058015,
+            "netPct": 0.08999999999999986,
+            "mdd": 7.65
+          },
+          "score": 60.05,
+          "eligible": false
+        },
+        {
+          "params": {
+            "exitTf": "m1",
+            "tpAtr": 1.6,
+            "slAtr": 1.8,
+            "maxHoldBars": 60,
+            "minAtrSpread": 5,
+            "beAtr": 0.4,
+            "trailAtr": 0.5,
+            "armAtr": 0.45,
+            "giveBackAtr": 0.3,
+            "cooldownBars": 10
+          },
+          "train": {
+            "trades": 251,
+            "winRate": 0.7091633466135459,
+            "pf": 0.9304975015208523,
+            "netPct": -3.9,
+            "mdd": 9.43
+          },
+          "test": {
+            "trades": 197,
+            "winRate": 0.7309644670050761,
+            "pf": 0.9182121000525281,
+            "netPct": -3.88,
+            "mdd": 7.74
+          },
+          "score": 58.7,
+          "eligible": false
+        },
+        {
+          "params": {
+            "exitTf": "m1",
+            "tpAtr": 1.6,
+            "slAtr": 1.8,
+            "maxHoldBars": 120,
+            "minAtrSpread": 5,
+            "beAtr": 0.4,
+            "trailAtr": 0.5,
+            "armAtr": 0.45,
+            "giveBackAtr": 0.3,
+            "cooldownBars": 10
+          },
+          "train": {
+            "trades": 251,
+            "winRate": 0.7091633466135459,
+            "pf": 0.9304975015208523,
+            "netPct": -3.9,
+            "mdd": 9.43
+          },
+          "test": {
+            "trades": 197,
+            "winRate": 0.7309644670050761,
+            "pf": 0.9182121000525281,
+            "netPct": -3.88,
+            "mdd": 7.74
+          },
+          "score": 58.7,
+          "eligible": false
+        },
+        {
+          "params": {
+            "exitTf": "m1",
+            "tpAtr": 3.2,
+            "slAtr": 1.8,
+            "maxHoldBars": 60,
+            "minAtrSpread": 5,
+            "beAtr": 0.4,
+            "trailAtr": 0.7,
+            "armAtr": 0.45,
+            "giveBackAtr": 0.3,
+            "cooldownBars": 10
+          },
+          "train": {
+            "trades": 249,
+            "winRate": 0.6867469879518072,
+            "pf": 0.9381454333333928,
+            "netPct": -3.46,
+            "mdd": 8.32
+          },
+          "test": {
+            "trades": 193,
+            "winRate": 0.6994818652849741,
+            "pf": 0.9831933304924921,
+            "netPct": -0.7900000000000003,
+            "mdd": 8.47
+          },
+          "score": 58.23,
+          "eligible": false
+        },
+        {
+          "params": {
+            "exitTf": "m1",
+            "tpAtr": 3.2,
+            "slAtr": 1.8,
+            "maxHoldBars": 120,
+            "minAtrSpread": 5,
+            "beAtr": 0.4,
+            "trailAtr": 0.7,
+            "armAtr": 0.45,
+            "giveBackAtr": 0.3,
+            "cooldownBars": 10
+          },
+          "train": {
+            "trades": 249,
+            "winRate": 0.6867469879518072,
+            "pf": 0.9381454333333928,
+            "netPct": -3.46,
+            "mdd": 8.32
+          },
+          "test": {
+            "trades": 193,
+            "winRate": 0.6994818652849741,
+            "pf": 0.9831933304924921,
+            "netPct": -0.7900000000000003,
+            "mdd": 8.47
+          },
+          "score": 58.23,
+          "eligible": false
+        }
+      ]
+    },
+    {
+      "id": "bb-rsi-reversal",
+      "name": "볼린저(20,2)+RSI 반전",
+      "best": {
+        "params": {
+          "exitTf": "m1",
+          "tpAtr": 3.2,
+          "slAtr": 1.8,
+          "maxHoldBars": 60,
+          "minAtrSpread": 5,
+          "beAtr": 0.4,
+          "trailAtr": 0.5,
+          "armAtr": 0.35,
+          "giveBackAtr": 0.25,
+          "cooldownBars": 8
+        },
+        "train": {
+          "trades": 149,
+          "winRate": 0.6644295302013423,
+          "pf": 0.8855966007418081,
+          "netPct": -4.66,
+          "mdd": 13.68
+        },
+        "test": {
+          "trades": 115,
+          "winRate": 0.6956521739130435,
+          "pf": 1.4406308338518978,
+          "netPct": 9.06,
+          "mdd": 3.78
+        },
+        "score": 62.07,
+        "eligible": false
+      },
+      "top": [
+        {
+          "params": {
+            "exitTf": "m1",
+            "tpAtr": 3.2,
+            "slAtr": 1.8,
+            "maxHoldBars": 60,
+            "minAtrSpread": 5,
+            "beAtr": 0.4,
+            "trailAtr": 0.5,
+            "armAtr": 0.35,
+            "giveBackAtr": 0.25,
+            "cooldownBars": 8
+          },
+          "train": {
+            "trades": 149,
+            "winRate": 0.6644295302013423,
+            "pf": 0.8855966007418081,
+            "netPct": -4.66,
+            "mdd": 13.68
+          },
+          "test": {
+            "trades": 115,
+            "winRate": 0.6956521739130435,
+            "pf": 1.4406308338518978,
+            "netPct": 9.06,
+            "mdd": 3.78
+          },
+          "score": 62.07,
+          "eligible": false
+        },
+        {
+          "params": {
+            "exitTf": "m1",
+            "tpAtr": 3.2,
+            "slAtr": 1.8,
+            "maxHoldBars": 120,
+            "minAtrSpread": 5,
+            "beAtr": 0.4,
+            "trailAtr": 0.5,
+            "armAtr": 0.35,
+            "giveBackAtr": 0.25,
+            "cooldownBars": 8
+          },
+          "train": {
+            "trades": 149,
+            "winRate": 0.6644295302013423,
+            "pf": 0.8761018751912344,
+            "netPct": -5.1,
+            "mdd": 13.68
+          },
+          "test": {
+            "trades": 115,
+            "winRate": 0.6869565217391305,
+            "pf": 1.4311675052869537,
+            "netPct": 8.870000000000001,
+            "mdd": 3.78
+          },
+          "score": 61.51,
+          "eligible": false
+        },
+        {
+          "params": {
+            "exitTf": "m1",
+            "tpAtr": 2.4,
+            "slAtr": 1.8,
+            "maxHoldBars": 60,
+            "minAtrSpread": 5,
+            "beAtr": 0.4,
+            "trailAtr": 0.5,
+            "armAtr": 0.35,
+            "giveBackAtr": 0.25,
+            "cooldownBars": 8
+          },
+          "train": {
+            "trades": 149,
+            "winRate": 0.6644295302013423,
+            "pf": 0.8304740256711743,
+            "netPct": -6.909999999999998,
+            "mdd": 13.53
+          },
+          "test": {
+            "trades": 115,
+            "winRate": 0.6956521739130435,
+            "pf": 1.4609618077162416,
+            "netPct": 9.48,
+            "mdd": 3.5
+          },
+          "score": 61.09,
+          "eligible": false
+        },
+        {
+          "params": {
+            "exitTf": "m1",
+            "tpAtr": 2.4,
+            "slAtr": 1.8,
+            "maxHoldBars": 120,
+            "minAtrSpread": 5,
+            "beAtr": 0.4,
+            "trailAtr": 0.5,
+            "armAtr": 0.35,
+            "giveBackAtr": 0.25,
+            "cooldownBars": 8
+          },
+          "train": {
+            "trades": 149,
+            "winRate": 0.6644295302013423,
+            "pf": 0.8215702844598565,
+            "netPct": -7.35,
+            "mdd": 13.53
+          },
+          "test": {
+            "trades": 115,
+            "winRate": 0.6869565217391305,
+            "pf": 1.4514985779916865,
+            "netPct": 9.290000000000001,
+            "mdd": 3.5
+          },
+          "score": 60.54,
+          "eligible": false
+        },
+        {
+          "params": {
+            "exitTf": "m1",
+            "tpAtr": 3.2,
+            "slAtr": 1.3,
+            "maxHoldBars": 60,
+            "minAtrSpread": 5,
+            "beAtr": 0.4,
+            "trailAtr": 0.5,
+            "armAtr": 0.35,
+            "giveBackAtr": 0.25,
+            "cooldownBars": 8
+          },
+          "train": {
+            "trades": 150,
+            "winRate": 0.62,
+            "pf": 0.927918739852793,
+            "netPct": -3.8499999999999996,
+            "mdd": 13.37
+          },
+          "test": {
+            "trades": 116,
+            "winRate": 0.6551724137931034,
+            "pf": 1.3702035034377913,
+            "netPct": 10.71,
+            "mdd": 4.22
+          },
+          "score": 59.55,
+          "eligible": false
+        },
+        {
+          "params": {
+            "exitTf": "m1",
+            "tpAtr": 3.2,
+            "slAtr": 1.3,
+            "maxHoldBars": 120,
+            "minAtrSpread": 5,
+            "beAtr": 0.4,
+            "trailAtr": 0.5,
+            "armAtr": 0.35,
+            "giveBackAtr": 0.25,
+            "cooldownBars": 8
+          },
+          "train": {
+            "trades": 150,
+            "winRate": 0.62,
+            "pf": 0.910323188181892,
+            "netPct": -4.879999999999999,
+            "mdd": 13.37
+          },
+          "test": {
+            "trades": 116,
+            "winRate": 0.646551724137931,
+            "pf": 1.3612259916871374,
+            "netPct": 10.45,
+            "mdd": 4.22
+          },
+          "score": 58.74,
+          "eligible": false
+        },
+        {
+          "params": {
+            "exitTf": "m1",
+            "tpAtr": 1.6,
+            "slAtr": 1.8,
+            "maxHoldBars": 60,
+            "minAtrSpread": 5,
+            "beAtr": 0.4,
+            "trailAtr": 0.5,
+            "armAtr": 0.35,
+            "giveBackAtr": 0.25,
+            "cooldownBars": 8
+          },
+          "train": {
+            "trades": 149,
+            "winRate": 0.6644295302013423,
+            "pf": 0.779423785479512,
+            "netPct": -8.98,
+            "mdd": 13.29
+          },
+          "test": {
+            "trades": 115,
+            "winRate": 0.6956521739130435,
+            "pf": 1.341795430662048,
+            "netPct": 7.03,
+            "mdd": 4.08
+          },
+          "score": 58.53,
+          "eligible": false
+        },
+        {
+          "params": {
+            "exitTf": "m1",
+            "tpAtr": 3.2,
+            "slAtr": 1.8,
+            "maxHoldBars": 60,
+            "minAtrSpread": 5,
+            "beAtr": 0.4,
+            "trailAtr": 0.7,
+            "armAtr": 0.35,
+            "giveBackAtr": 0.25,
+            "cooldownBars": 8
+          },
+          "train": {
+            "trades": 149,
+            "winRate": 0.6375838926174496,
+            "pf": 0.8750094387189649,
+            "netPct": -5.139999999999999,
+            "mdd": 14.95
+          },
+          "test": {
+            "trades": 115,
+            "winRate": 0.6434782608695652,
+            "pf": 1.3389570843135763,
+            "netPct": 7.15,
+            "mdd": 4.25
+          },
+          "score": 58.49,
+          "eligible": false
+        }
+      ]
+    },
+    {
+      "id": "momentum-breakout",
+      "name": "1m Donchian 돌파 모멘텀",
+      "best": {
+        "params": {
+          "exitTf": "m1",
+          "tpAtr": 3.2,
+          "slAtr": 1.3,
+          "maxHoldBars": 60,
+          "minAtrSpread": 5,
+          "beAtr": 0.6,
+          "trailAtr": 0.5,
+          "armAtr": 0.7,
+          "giveBackAtr": 0.4,
+          "cooldownBars": 10
+        },
+        "train": {
+          "trades": 76,
+          "winRate": 0.5131578947368421,
+          "pf": 1.0233192931265733,
+          "netPct": 0.8999999999999995,
+          "mdd": 12.72
+        },
+        "test": {
+          "trades": 51,
+          "winRate": 0.6470588235294118,
+          "pf": 1.6613252115527715,
+          "netPct": 11.47,
+          "mdd": 3.29
+        },
+        "score": 155.47,
+        "eligible": true
+      },
+      "top": [
+        {
+          "params": {
+            "exitTf": "m1",
+            "tpAtr": 3.2,
+            "slAtr": 1.3,
+            "maxHoldBars": 60,
+            "minAtrSpread": 5,
+            "beAtr": 0.6,
+            "trailAtr": 0.5,
+            "armAtr": 0.7,
+            "giveBackAtr": 0.4,
+            "cooldownBars": 10
+          },
+          "train": {
+            "trades": 76,
+            "winRate": 0.5131578947368421,
+            "pf": 1.0233192931265733,
+            "netPct": 0.8999999999999995,
+            "mdd": 12.72
+          },
+          "test": {
+            "trades": 51,
+            "winRate": 0.6470588235294118,
+            "pf": 1.6613252115527715,
+            "netPct": 11.47,
+            "mdd": 3.29
+          },
+          "score": 155.47,
+          "eligible": true
+        },
+        {
+          "params": {
+            "exitTf": "m1",
+            "tpAtr": 3.2,
+            "slAtr": 1.3,
+            "maxHoldBars": 120,
+            "minAtrSpread": 5,
+            "beAtr": 0.6,
+            "trailAtr": 0.5,
+            "armAtr": 0.7,
+            "giveBackAtr": 0.4,
+            "cooldownBars": 10
+          },
+          "train": {
+            "trades": 76,
+            "winRate": 0.5,
+            "pf": 1.0209426692789267,
+            "netPct": 0.8099999999999996,
+            "mdd": 12.72
+          },
+          "test": {
+            "trades": 51,
+            "winRate": 0.6470588235294118,
+            "pf": 1.683465726761008,
+            "netPct": 11.700000000000001,
+            "mdd": 3.29
+          },
+          "score": 155.46,
+          "eligible": true
+        },
+        {
+          "params": {
+            "exitTf": "m1",
+            "tpAtr": 3.2,
+            "slAtr": 1.3,
+            "maxHoldBars": 60,
+            "minAtrSpread": 5,
+            "beAtr": 0,
+            "trailAtr": 0.5,
+            "armAtr": 0.7,
+            "giveBackAtr": 0.4,
+            "cooldownBars": 10
+          },
+          "train": {
+            "trades": 75,
+            "winRate": 0.5066666666666667,
+            "pf": 1.0051020149151442,
+            "netPct": 0.20999999999999996,
+            "mdd": 13.81
+          },
+          "test": {
+            "trades": 51,
+            "winRate": 0.6470588235294118,
+            "pf": 1.5886251257803794,
+            "netPct": 10.88,
+            "mdd": 3.29
+          },
+          "score": 153.33,
+          "eligible": true
+        },
+        {
+          "params": {
+            "exitTf": "m1",
+            "tpAtr": 3.2,
+            "slAtr": 1.3,
+            "maxHoldBars": 120,
+            "minAtrSpread": 5,
+            "beAtr": 0,
+            "trailAtr": 0.5,
+            "armAtr": 0.7,
+            "giveBackAtr": 0.4,
+            "cooldownBars": 10
+          },
+          "train": {
+            "trades": 75,
+            "winRate": 0.49333333333333335,
+            "pf": 1.002739530715333,
+            "netPct": 0.1200000000000001,
+            "mdd": 13.81
+          },
+          "test": {
+            "trades": 51,
+            "winRate": 0.6470588235294118,
+            "pf": 1.608464883932386,
+            "netPct": 11.110000000000001,
+            "mdd": 3.29
+          },
+          "score": 153.27,
+          "eligible": true
+        },
+        {
+          "params": {
+            "exitTf": "m1",
+            "tpAtr": 3.2,
+            "slAtr": 1.8,
+            "maxHoldBars": 60,
+            "minAtrSpread": 5,
+            "beAtr": 0.6,
+            "trailAtr": 0.5,
+            "armAtr": 0.7,
+            "giveBackAtr": 0.4,
+            "cooldownBars": 10
+          },
+          "train": {
+            "trades": 75,
+            "winRate": 0.6,
+            "pf": 1.098009281463418,
+            "netPct": 2.91,
+            "mdd": 5.96
+          },
+          "test": {
+            "trades": 51,
+            "winRate": 0.6666666666666666,
+            "pf": 1.3092962974815197,
+            "netPct": 4.830000000000001,
+            "mdd": 3.31
+          },
+          "score": 150.31,
+          "eligible": true
+        },
+        {
+          "params": {
+            "exitTf": "m1",
+            "tpAtr": 3.2,
+            "slAtr": 1.8,
+            "maxHoldBars": 120,
+            "minAtrSpread": 5,
+            "beAtr": 0.6,
+            "trailAtr": 0.5,
+            "armAtr": 0.7,
+            "giveBackAtr": 0.4,
+            "cooldownBars": 10
+          },
+          "train": {
+            "trades": 75,
+            "winRate": 0.5866666666666667,
+            "pf": 1.096091293505367,
+            "netPct": 2.84,
+            "mdd": 5.96
+          },
+          "test": {
+            "trades": 51,
+            "winRate": 0.6666666666666666,
+            "pf": 1.3208610703977997,
+            "netPct": 4.970000000000001,
+            "mdd": 3.31
+          },
+          "score": 150.04,
+          "eligible": true
+        },
+        {
+          "params": {
+            "exitTf": "m1",
+            "tpAtr": 3.2,
+            "slAtr": 1.3,
+            "maxHoldBars": 60,
+            "minAtrSpread": 5,
+            "beAtr": 0.6,
+            "trailAtr": 0.7,
+            "armAtr": 0.7,
+            "giveBackAtr": 0.4,
+            "cooldownBars": 10
+          },
+          "train": {
+            "trades": 76,
+            "winRate": 0.5131578947368421,
+            "pf": 1.0028263432974351,
+            "netPct": 0.10999999999999854,
+            "mdd": 13.37
+          },
+          "test": {
+            "trades": 51,
+            "winRate": 0.6470588235294118,
+            "pf": 1.4585287348365552,
+            "netPct": 7.949999999999999,
+            "mdd": 3.29
+          },
+          "score": 149.47,
+          "eligible": true
+        },
+        {
+          "params": {
+            "exitTf": "m1",
+            "tpAtr": 3.2,
+            "slAtr": 1.3,
+            "maxHoldBars": 120,
+            "minAtrSpread": 5,
+            "beAtr": 0.6,
+            "trailAtr": 0.7,
+            "armAtr": 0.7,
+            "giveBackAtr": 0.4,
+            "cooldownBars": 10
+          },
+          "train": {
+            "trades": 76,
+            "winRate": 0.5,
+            "pf": 1.0003855444438323,
+            "netPct": 0.019999999999998685,
+            "mdd": 13.37
+          },
+          "test": {
+            "trades": 51,
+            "winRate": 0.6470588235294118,
+            "pf": 1.477966577235345,
+            "netPct": 8.18,
+            "mdd": 3.29
+          },
+          "score": 149.4,
+          "eligible": true
+        }
+      ]
+    },
+    {
+      "id": "vwap-reversion",
+      "name": "1m VWAP 이격 회귀",
+      "best": {
+        "params": {
+          "exitTf": "m1",
+          "tpAtr": 3.2,
+          "slAtr": 1.3,
+          "maxHoldBars": 60,
+          "minAtrSpread": 4,
+          "beAtr": 0.4,
+          "trailAtr": 0.5,
+          "armAtr": 0.4,
+          "giveBackAtr": 0.3,
+          "cooldownBars": 8
+        },
+        "train": {
+          "trades": 179,
+          "winRate": 0.6256983240223464,
+          "pf": 0.969064163097747,
+          "netPct": -1.910000000000001,
+          "mdd": 15.12
+        },
+        "test": {
+          "trades": 12,
+          "winRate": 0.75,
+          "pf": 2.1548241444866916,
+          "netPct": 2.92,
+          "mdd": 2.13
+        },
+        "score": 167.2,
+        "eligible": true
+      },
+      "top": [
+        {
+          "params": {
+            "exitTf": "m1",
+            "tpAtr": 3.2,
+            "slAtr": 1.3,
+            "maxHoldBars": 60,
+            "minAtrSpread": 4,
+            "beAtr": 0.4,
+            "trailAtr": 0.5,
+            "armAtr": 0.4,
+            "giveBackAtr": 0.3,
+            "cooldownBars": 8
+          },
+          "train": {
+            "trades": 179,
+            "winRate": 0.6256983240223464,
+            "pf": 0.969064163097747,
+            "netPct": -1.910000000000001,
+            "mdd": 15.12
+          },
+          "test": {
+            "trades": 12,
+            "winRate": 0.75,
+            "pf": 2.1548241444866916,
+            "netPct": 2.92,
+            "mdd": 2.13
+          },
+          "score": 167.2,
+          "eligible": true
+        },
+        {
+          "params": {
+            "exitTf": "m1",
+            "tpAtr": 2.4,
+            "slAtr": 1.3,
+            "maxHoldBars": 60,
+            "minAtrSpread": 4,
+            "beAtr": 0.4,
+            "trailAtr": 0.9,
+            "armAtr": 0.4,
+            "giveBackAtr": 0.3,
+            "cooldownBars": 8
+          },
+          "train": {
+            "trades": 179,
+            "winRate": 0.5698324022346368,
+            "pf": 0.9815794189334268,
+            "netPct": -1.1600000000000001,
+            "mdd": 12.25
+          },
+          "test": {
+            "trades": 12,
+            "winRate": 0.5833333333333334,
+            "pf": 2.4687896070975914,
+            "netPct": 3.71,
+            "mdd": 2.13
+          },
+          "score": 164.57,
+          "eligible": true
+        },
+        {
+          "params": {
+            "exitTf": "m1",
+            "tpAtr": 3.2,
+            "slAtr": 1.3,
+            "maxHoldBars": 120,
+            "minAtrSpread": 4,
+            "beAtr": 0.4,
+            "trailAtr": 0.5,
+            "armAtr": 0.4,
+            "giveBackAtr": 0.3,
+            "cooldownBars": 8
+          },
+          "train": {
+            "trades": 179,
+            "winRate": 0.6256983240223464,
+            "pf": 0.9697386808498277,
+            "netPct": -1.8700000000000019,
+            "mdd": 15.12
+          },
+          "test": {
+            "trades": 12,
+            "winRate": 0.75,
+            "pf": 1.939842209072978,
+            "netPct": 2.58,
+            "mdd": 2.13
+          },
+          "score": 163.13,
+          "eligible": true
+        },
+        {
+          "params": {
+            "exitTf": "m1",
+            "tpAtr": 3.2,
+            "slAtr": 1.3,
+            "maxHoldBars": 60,
+            "minAtrSpread": 4,
+            "beAtr": 0.4,
+            "trailAtr": 0.9,
+            "armAtr": 0.4,
+            "giveBackAtr": 0.3,
+            "cooldownBars": 8
+          },
+          "train": {
+            "trades": 179,
+            "winRate": 0.5698324022346368,
+            "pf": 0.9799079269214762,
+            "netPct": -1.2799999999999994,
+            "mdd": 13.05
+          },
+          "test": {
+            "trades": 12,
+            "winRate": 0.5833333333333334,
+            "pf": 2.3647417617237005,
+            "netPct": 3.44,
+            "mdd": 2.13
+          },
+          "score": 162.51,
+          "eligible": true
+        },
+        {
+          "params": {
+            "exitTf": "m1",
+            "tpAtr": 3.2,
+            "slAtr": 1.8,
+            "maxHoldBars": 60,
+            "minAtrSpread": 4,
+            "beAtr": 0.4,
+            "trailAtr": 0.5,
+            "armAtr": 0.4,
+            "giveBackAtr": 0.3,
+            "cooldownBars": 8
+          },
+          "train": {
+            "trades": 176,
+            "winRate": 0.7045454545454546,
+            "pf": 1.0379223334578283,
+            "netPct": 1.6600000000000001,
+            "mdd": 10.13
+          },
+          "test": {
+            "trades": 12,
+            "winRate": 0.75,
+            "pf": 1.666151202749141,
+            "netPct": 1.5500000000000003,
+            "mdd": 2.05
+          },
+          "score": 161.56,
+          "eligible": true
+        },
+        {
+          "params": {
+            "exitTf": "m1",
+            "tpAtr": 2.4,
+            "slAtr": 1.3,
+            "maxHoldBars": 120,
+            "minAtrSpread": 4,
+            "beAtr": 0.4,
+            "trailAtr": 0.9,
+            "armAtr": 0.4,
+            "giveBackAtr": 0.3,
+            "cooldownBars": 8
+          },
+          "train": {
+            "trades": 179,
+            "winRate": 0.5698324022346368,
+            "pf": 0.9848905564391952,
+            "netPct": -0.9500000000000002,
+            "mdd": 12.25
+          },
+          "test": {
+            "trades": 12,
+            "winRate": 0.5833333333333334,
+            "pf": 2.2293812550222807,
+            "netPct": 3.36,
+            "mdd": 2.13
+          },
+          "score": 160.09,
+          "eligible": true
+        },
+        {
+          "params": {
+            "exitTf": "m1",
+            "tpAtr": 3.2,
+            "slAtr": 1.3,
+            "maxHoldBars": 60,
+            "minAtrSpread": 4,
+            "beAtr": 0.4,
+            "trailAtr": 0.7,
+            "armAtr": 0.4,
+            "giveBackAtr": 0.3,
+            "cooldownBars": 8
+          },
+          "train": {
+            "trades": 180,
+            "winRate": 0.6,
+            "pf": 1.0406934353666875,
+            "netPct": 2.5200000000000005,
+            "mdd": 13
+          },
+          "test": {
+            "trades": 12,
+            "winRate": 0.75,
+            "pf": 1.793963878326996,
+            "netPct": 2.0100000000000002,
+            "mdd": 2.13
+          },
+          "score": 159.99,
+          "eligible": true
+        },
+        {
+          "params": {
+            "exitTf": "m1",
+            "tpAtr": 3.2,
+            "slAtr": 1.8,
+            "maxHoldBars": 120,
+            "minAtrSpread": 4,
+            "beAtr": 0.4,
+            "trailAtr": 0.5,
+            "armAtr": 0.4,
+            "giveBackAtr": 0.3,
+            "cooldownBars": 8
+          },
+          "train": {
+            "trades": 176,
+            "winRate": 0.7045454545454546,
+            "pf": 1.0385577124534284,
+            "netPct": 1.6900000000000004,
+            "mdd": 10.13
+          },
+          "test": {
+            "trades": 12,
+            "winRate": 0.75,
+            "pf": 1.5309838117153123,
+            "netPct": 1.32,
+            "mdd": 2.05
+          },
+          "score": 158.99,
+          "eligible": true
+        }
+      ]
+    },
+    {
+      "id": "supertrend-scout",
+      "name": "1m 슈퍼트렌드 전환",
+      "best": {
+        "params": {
+          "exitTf": "m1",
+          "tpAtr": 3.2,
+          "slAtr": 1.8,
+          "maxHoldBars": 120,
+          "minAtrSpread": 5,
+          "beAtr": 0.6,
+          "trailAtr": 0.5,
+          "armAtr": 0.5,
+          "giveBackAtr": 0.32,
+          "cooldownBars": 10
+        },
+        "train": {
+          "trades": 90,
+          "winRate": 0.6666666666666666,
+          "pf": 0.9849960709842184,
+          "netPct": -0.3600000000000003,
+          "mdd": 7.11
+        },
+        "test": {
+          "trades": 69,
+          "winRate": 0.6231884057971014,
+          "pf": 1.1185047138785356,
+          "netPct": 2.1599999999999997,
+          "mdd": 4.74
+        },
+        "score": 144.84,
+        "eligible": true
+      },
+      "top": [
+        {
+          "params": {
+            "exitTf": "m1",
+            "tpAtr": 3.2,
+            "slAtr": 1.8,
+            "maxHoldBars": 120,
+            "minAtrSpread": 5,
+            "beAtr": 0.6,
+            "trailAtr": 0.5,
+            "armAtr": 0.5,
+            "giveBackAtr": 0.32,
+            "cooldownBars": 10
+          },
+          "train": {
+            "trades": 90,
+            "winRate": 0.6666666666666666,
+            "pf": 0.9849960709842184,
+            "netPct": -0.3600000000000003,
+            "mdd": 7.11
+          },
+          "test": {
+            "trades": 69,
+            "winRate": 0.6231884057971014,
+            "pf": 1.1185047138785356,
+            "netPct": 2.1599999999999997,
+            "mdd": 4.74
+          },
+          "score": 144.84,
+          "eligible": true
+        },
+        {
+          "params": {
+            "exitTf": "m1",
+            "tpAtr": 3.2,
+            "slAtr": 1.8,
+            "maxHoldBars": 60,
+            "minAtrSpread": 5,
+            "beAtr": 0.6,
+            "trailAtr": 0.5,
+            "armAtr": 0.5,
+            "giveBackAtr": 0.32,
+            "cooldownBars": 10
+          },
+          "train": {
+            "trades": 90,
+            "winRate": 0.6555555555555556,
+            "pf": 0.9876491812378573,
+            "netPct": -0.2999999999999998,
+            "mdd": 7.11
+          },
+          "test": {
+            "trades": 69,
+            "winRate": 0.6231884057971014,
+            "pf": 1.1185047138785356,
+            "netPct": 2.1599999999999997,
+            "mdd": 4.74
+          },
+          "score": 144.43,
+          "eligible": true
+        },
+        {
+          "params": {
+            "exitTf": "m1",
+            "tpAtr": 3.2,
+            "slAtr": 1.8,
+            "maxHoldBars": 120,
+            "minAtrSpread": 5,
+            "beAtr": 0,
+            "trailAtr": 0.5,
+            "armAtr": 0.5,
+            "giveBackAtr": 0.32,
+            "cooldownBars": 10
+          },
+          "train": {
+            "trades": 90,
+            "winRate": 0.6333333333333333,
+            "pf": 0.9818703263259669,
+            "netPct": -0.4500000000000002,
+            "mdd": 7.12
+          },
+          "test": {
+            "trades": 69,
+            "winRate": 0.6086956521739131,
+            "pf": 1.118433960092726,
+            "netPct": 2.1599999999999997,
+            "mdd": 4.74
+          },
+          "score": 142.89,
+          "eligible": true
+        },
+        {
+          "params": {
+            "exitTf": "m1",
+            "tpAtr": 3.2,
+            "slAtr": 1.8,
+            "maxHoldBars": 60,
+            "minAtrSpread": 5,
+            "beAtr": 0,
+            "trailAtr": 0.5,
+            "armAtr": 0.5,
+            "giveBackAtr": 0.32,
+            "cooldownBars": 10
+          },
+          "train": {
+            "trades": 90,
+            "winRate": 0.6222222222222222,
+            "pf": 0.9845234365782312,
+            "netPct": -0.3899999999999997,
+            "mdd": 7.12
+          },
+          "test": {
+            "trades": 69,
+            "winRate": 0.6086956521739131,
+            "pf": 1.118433960092726,
+            "netPct": 2.1599999999999997,
+            "mdd": 4.74
+          },
+          "score": 142.48,
+          "eligible": true
+        },
+        {
+          "params": {
+            "exitTf": "m1",
+            "tpAtr": 3.2,
+            "slAtr": 1.8,
+            "maxHoldBars": 120,
+            "minAtrSpread": 4,
+            "beAtr": 0.4,
+            "trailAtr": 0.5,
+            "armAtr": 0.5,
+            "giveBackAtr": 0.32,
+            "cooldownBars": 10
+          },
+          "train": {
+            "trades": 134,
+            "winRate": 0.6791044776119403,
+            "pf": 0.8120232179304395,
+            "netPct": -6.830000000000001,
+            "mdd": 10.62
+          },
+          "test": {
+            "trades": 88,
+            "winRate": 0.7159090909090909,
+            "pf": 1.3449103435208918,
+            "netPct": 6.5600000000000005,
+            "mdd": 5.62
+          },
+          "score": 60.48,
+          "eligible": false
+        },
+        {
+          "params": {
+            "exitTf": "m1",
+            "tpAtr": 3.2,
+            "slAtr": 1.8,
+            "maxHoldBars": 120,
+            "minAtrSpread": 5,
+            "beAtr": 0.4,
+            "trailAtr": 0.5,
+            "armAtr": 0.5,
+            "giveBackAtr": 0.32,
+            "cooldownBars": 10
+          },
+          "train": {
+            "trades": 90,
+            "winRate": 0.7222222222222222,
+            "pf": 0.8368579929391151,
+            "netPct": -3.75,
+            "mdd": 8.12
+          },
+          "test": {
+            "trades": 69,
+            "winRate": 0.7101449275362319,
+            "pf": 1.1443601488691668,
+            "netPct": 2.42,
+            "mdd": 4.62
+          },
+          "score": 60.4,
+          "eligible": false
+        },
+        {
+          "params": {
+            "exitTf": "m1",
+            "tpAtr": 3.2,
+            "slAtr": 1.8,
+            "maxHoldBars": 60,
+            "minAtrSpread": 4,
+            "beAtr": 0.4,
+            "trailAtr": 0.5,
+            "armAtr": 0.5,
+            "giveBackAtr": 0.32,
+            "cooldownBars": 10
+          },
+          "train": {
+            "trades": 134,
+            "winRate": 0.6716417910447762,
+            "pf": 0.8141224084651092,
+            "netPct": -6.7700000000000005,
+            "mdd": 10.62
+          },
+          "test": {
+            "trades": 88,
+            "winRate": 0.7159090909090909,
+            "pf": 1.3449103435208918,
+            "netPct": 6.5600000000000005,
+            "mdd": 5.62
+          },
+          "score": 60.3,
+          "eligible": false
+        },
+        {
+          "params": {
+            "exitTf": "m1",
+            "tpAtr": 3.2,
+            "slAtr": 1.8,
+            "maxHoldBars": 60,
+            "minAtrSpread": 5,
+            "beAtr": 0.4,
+            "trailAtr": 0.5,
+            "armAtr": 0.5,
+            "giveBackAtr": 0.32,
+            "cooldownBars": 10
+          },
+          "train": {
+            "trades": 90,
+            "winRate": 0.7111111111111111,
+            "pf": 0.8400970445522717,
+            "netPct": -3.6899999999999995,
+            "mdd": 8.12
+          },
+          "test": {
+            "trades": 69,
+            "winRate": 0.7101449275362319,
+            "pf": 1.1443601488691668,
+            "netPct": 2.42,
+            "mdd": 4.62
+          },
+          "score": 60.11,
+          "eligible": false
+        }
+      ]
+    }
+  ]
+}

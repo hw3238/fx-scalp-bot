@@ -17,7 +17,7 @@ interface Props {
 }
 
 const REGIONS = ['london', 'new-york', 'singapore'];
-const reasonLabel: Record<HistoryEntry['reason'], string> = { TRAIL: '트레일링 청산', MOMENTUM: '모멘텀 청산', SL: '손절 한도', MANUAL: '수동 청산', TIME: '시간 청산' };
+const reasonLabel: Record<HistoryEntry['reason'], string> = { TP: '익절', TRAIL: '트레일링 청산', MOMENTUM: '모멘텀 청산', SL: '손절 한도', MANUAL: '수동 청산', TIME: '시간 청산' };
 
 export function Settings({ settings, onChange, engine, history, logs, notify, onToggleAuto }: Props) {
   const [showToken, setShowToken] = useState(false);
@@ -237,7 +237,7 @@ export function Settings({ settings, onChange, engine, history, logs, notify, on
           <div className="row" style={{ paddingTop: 0 }}>
             <div className="row-main">
               <b>자동매매</b>
-              <span>{settings.autoTrade ? `가동 중 · ${settings.pollSec}초마다 즉시 진입·연속 추가 확인` : '중지됨'}</span>
+              <span>{settings.autoTrade ? `가동 중 · ${settings.pollSec}초마다 1분봉·5분봉 신호 확인` : '중지됨'}</span>
             </div>
             <button
               className="switch"
@@ -249,6 +249,26 @@ export function Settings({ settings, onChange, engine, history, logs, notify, on
             >
               <i />
             </button>
+          </div>
+          <div className="row">
+            <div className="row-main">
+              <b>연속 추가 진입</b>
+              <span>기본 꺼짐 — 켜면 0.2 ATR(최소 스프레드 1.5배)마다 같은 방향으로 한 단씩 더 들어갑니다</span>
+            </div>
+            <button
+              className="switch"
+              role="switch"
+              aria-checked={settings.stacking}
+              aria-label="연속 추가 진입"
+              data-testid="toggle-stacking"
+              onClick={() => onChange({ stacking: !settings.stacking })}
+              type="button"
+            >
+              <i />
+            </button>
+          </div>
+          <div className="hint">
+            v1.0.5는 기법별 1회 진입이 기본입니다. 연속 추가 진입은 익절·손절 계산을 흐리므로 기법 성적을 볼 때는 끄는 것을 권합니다.
           </div>
         </div>
 
@@ -387,7 +407,7 @@ export function Settings({ settings, onChange, engine, history, logs, notify, on
         </details>
 
         <div className="inline-note" style={{ marginTop: 20, justifyContent: 'center' }}>
-          스캘프 FX 1.0.4 · MetaApi REST · FxPro-MT5(515860831) · GOLD·BITCOIN 실측 스프레드 · 실계좌 5분봉 이력 연결
+          스캘프 FX 1.0.5 · MetaApi REST · FxPro-MT5(515860831) · GOLD·BITCOIN 실측 스프레드 · 1분봉·5분봉 멀티타임프레임
         </div>
       </div>
     </>

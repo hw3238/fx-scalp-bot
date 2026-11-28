@@ -88,13 +88,13 @@ export default function App() {
       // 백그라운드 서비스는 Java 쪽이라 주말 전환을 모른다 — 오늘 실제로 쓸 심볼명으로 바꿔 넘긴다.
       const resolved = resolveBrokerSymbols(settings);
       const symbolMap = Object.fromEntries(SYMBOL_KEYS.map((k) => [k, resolved[k].symbol])) as Record<SymbolKey, string>;
-      const ok = await startNativeService({ ...settings, symbolMap, autoTrade: true });
+      const ok = await startNativeService({ ...settings, symbolMap, autoTrade: true, strategy: engine.state.strategy });
       if (ok) onLog({ id: `${Date.now()}-n`, at: Date.now(), level: 'info', message: '백그라운드 감시 서비스를 켰습니다. 화면이 꺼져도 바스켓 청산이 계속됩니다.' });
     } else {
       await stopNativeService();
     }
     notify(on ? '자동매매를 시작했습니다.' : '자동매매를 중지했습니다.');
-  }, [notify, onLog, setSettings, settings]);
+  }, [notify, onLog, setSettings, settings, engine.state.strategy]);
 
   const emergencyClose = useCallback(async () => {
     await engine.emergencyClose();
@@ -120,7 +120,14 @@ export default function App() {
           notify={notify}
         />
       )}
-      {tab === 'report' && <Report />}
+      {tab === 'report' && (
+        <Report
+          strategy={engine.state.strategy}
+          strategyPerf={engine.state.strategyPerf}
+          switches={engine.state.switches}
+          scores={engine.state.strategyScores}
+        />
+      )}
       {tab === 'settings' && (
         <Settings
           settings={settings}

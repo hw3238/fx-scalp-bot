@@ -53,6 +53,8 @@ export interface MetaApiOptions {
   region: string;
 }
 
+export type Timeframe = '1m' | '5m';
+
 const regionOf = (region: string) => (region || 'london').trim().toLowerCase();
 
 /** 계좌·주문·현재가·현재 봉 — MetaApi 트레이딩 호스트 */
@@ -236,12 +238,29 @@ export function mergeCandleRows(history: RawCandle[], current: RawCandle | null)
  * 5분봉 이력 + 진행 중 봉 병합. 같은 timestamp 는 진행 중 봉(더 최신 close)으로 덮어쓴다.
  * 이력이 짧아도(휴장·신규 상장) 항상 있는 만큼을 시간순으로 돌려준다.
  */
-export async function fetchCandles(opt: MetaApiOptions, symbol: string, timeframe = '5m', limit = 120): Promise<Candle[]> {
+export async function fetchCandles(opt: MetaApiOptions, symbol: string, timeframe: string = '5m', limit = 120): Promise<Candle[]> {
   const [history, current] = await Promise.all([
     fetchHistoricalCandles(opt, symbol, timeframe, limit),
     fetchCurrentCandle(opt, symbol, timeframe),
   ]);
   return mergeCandleRows(history, current);
+}
+
+/**
+ * 멀티타임프레임 조회 (v1.0.5) — 5분봉(방향·변동성)과 1분봉(진입·청산 타점)을 함께 받는다.
+ * 두 타임프레임 모두 시세 전용 호스트의 이력 + 트레이딩 호스트의 진행 중 봉을 병합한다.
+ */
+export async function fetchMtf(
+  opt: MetaApiOptions,
+  symbol: string,
+  m1Limit = 240,
+  m5Limit = 120,
+): Promise<{ m1: Candle[]; m5: Candle[] }> {
+  const [m1, m5] = await Promise.all([
+    fetchCandles(opt, symbol, '1m', m1Limit),
+    fetchCandles(opt, symbol, '5m', m5Limit),
+  ]);
+  return { m1, m5 };
 }
 
 export async function fetchPrice(opt: MetaApiOptions, symbol: string): Promise<{ bid: number; ask: number; time: number }> {

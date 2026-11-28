@@ -4,6 +4,7 @@ import { SYMBOLS, spreadFor } from '../lib/types';
 import type { useEngine } from '../lib/useEngine';
 import { spreadText } from '../lib/symbols';
 import { money, num, signedMoney, timeAgo, timeHM } from '../lib/format';
+import { STRATEGIES, STRATEGY_BY_ID, type StrategyId } from '../lib/strategies';
 
 interface Props {
   settings: AppSettings;
@@ -20,6 +21,10 @@ interface Props {
 export function Cockpit({ settings, engine, onToggleSymbol, onToggleAuto, onEmergency, onCloseBasket, onGoSettings, onOpenAccounts, notify }: Props) {
   const { state, pnl } = engine;
   const [confirming, setConfirming] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const strat = STRATEGY_BY_ID[state.strategy];
+  const perf = state.strategyPerf;
+  const scoreOf = (id: StrategyId) => state.strategyScores.find((s) => s.id === id);
   const confirmTimer = useRef<number | null>(null);
 
   useEffect(() => () => {
@@ -123,8 +128,8 @@ export function Cockpit({ settings, engine, onToggleSymbol, onToggleAuto, onEmer
               <div className="state" data-testid="auto-state">{autoOn ? '자동매매 가동 중' : '자동매매 중지됨'}</div>
               <div className="desc">
                 {autoOn
-                  ? `${settings.pollSec}초마다 시세를 확인하고, 포지션이 없으면 단기 모멘텀 방향으로 바로 진입한 뒤 0.2 ATR마다 양방향으로 촘촘히 연속 진입합니다. 수익이 붙으면 최고점을 따라 끌고 가다 꺾이면 일괄 청산합니다.`
-                  : `활성 종목 ${enabledCount}개 · 켜는 즉시 단기 모멘텀 방향으로 첫 진입`}
+                  ? `${settings.pollSec}초마다 1분봉·5분봉을 확인하고, 5분봉 방향과 1분봉 트리거가 맞으면 ${strat.short} 기법으로 진입합니다. 익절선·손절선·추적 손절로 청산하고, 승률이 떨어지면 기법을 자동 교체합니다.`
+                  : `활성 종목 ${enabledCount}개 · ${strat.short} 기법 대기 중`}
               </div>
             </div>
             <button
@@ -153,10 +158,108 @@ export function Cockpit({ settings, engine, onToggleSymbol, onToggleAuto, onEmer
           </button>
         </div>
 
+        <div className="card" data-testid="strategy-card">
+          <div className="card-title">
+            <h2>매매기법</h2>
+            <span className="aside">1분봉 진입 · 5분봉 방향</span>
+          </div>
+          <div className="strat-head">
+            <div className="strat-name">
+              <span className="badge">자동 교체</span>
+              <b data-testid="active-strategy">{strat.name}</b>
+              <span className="strat-tag">{strat.tagline}</span>
+            </div>
+            <button className="ghost-btn small" type="button" data-testid="strategy-picker" onClick={() => setPickerOpen((v) => !v)}>
+              {pickerOpen ? '닫기' : '기법 변경'}
+            </button>
+          </div>
+          <div className="metrics" style={{ marginTop: 4 }}>
+            <div className="metric">
+              <div className="k">최근 승률</div>
+              <div className={`v num ${perf.winRate >= 0.5 ? 'pos' : perf.trades > 0 ? 'neg' : ''}`} data-testid="strategy-winrate">
+                {perf.trades > 0 ? `${(perf.winRate * 100).toFixed(0)}%` : '—'}
+              </div>
+            </div>
+            <div className="metric">
+              <div className="k">손익비</div>
+              <div className="v num" data-testid="strategy-pf">{perf.trades > 0 ? perf.profitFactor.toFixed(2) : '—'}</div>
+            </div>
+            <div className="metric">
+              <div className="k">최근 거래</div>
+              <div className="v num">{perf.trades}건</div>
+            </div>
+          </div>
+          {pickerOpen && (
+            <div className="strat-picker" data-testid="strategy-list">
+              {STRATEGIES.map((s) => {
+                const sc = scoreOf(s.id);
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    className={`strat-option${s.id === state.strategy ? ' active' : ''}`}
+                    onClick={() => {
+                      engine.switchStrategy(s.id);
+                      setPickerOpen(false);
+                    }}
+                  >
+                    <b>{s.short}</b>
+                    <span className="num">
+                      {sc ? `승률 ${(sc.winRate * 100).toFixed(0)}% · PF ${sc.profitFactor.toFixed(2)} · ${sc.trades}회` : '점수 계산 중'}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          <div className="rows" style={{ marginTop: 8 }}>
+            {(Object.keys(SYMBOLS) as SymbolKey[]).map((key) => {
+              const tf = state.tfSignals[key];
+              const note = state.waitNotes[key];
+              const live = state.baskets.some((b) => b.symbol === key);
+              return (
+                <div className="row" key={key}>
+                  <div className="glyph" style={{ color: SYMBOLS[key].accent }}>{SYMBOLS[key].glyph}</div>
+                  <div className="row-main">
+                    <b>{SYMBOLS[key].name}</b>
+                    <span className="num">
+                      1분봉 {tf?.m1 === 'long' ? '매수 신호' : tf?.m1 === 'short' ? '매도 신호' : '대기'} · 5분봉{' '}
+                      {tf?.m5 === 'up' ? '상승' : tf?.m5 === 'down' ? '하락' : '중립'}
+                    </span>
+                  </div>
+                  <span className={`chip ${tf?.m1 === 'long' ? 'long' : tf?.m1 === 'short' ? 'short' : 'neutral'}`} data-testid={`tf-${key}`}>
+                    {live ? '보유' : tf?.m1 ? (tf.m1 === 'long' ? '매수' : '매도') : note ?? '대기'}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+          {state.switches.length > 0 && (
+            <div className="switch-log" data-testid="switch-log">
+              <div className="switch-title">최근 자동 교체</div>
+              {state.switches.slice(0, 2).map((sw) => (
+                <div className="switch-row" key={`${sw.at}-${sw.to}`}>
+                  <span className="num">{timeHM(sw.at)}</span>
+                  <span>
+                    {STRATEGY_BY_ID[sw.from].short} → <b>{STRATEGY_BY_ID[sw.to].short}</b>
+                  </span>
+                  <span className="switch-why">{sw.reason}</span>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="inline-note" style={{ marginTop: 8 }}>
+            <span>
+              5분봉으로 방향을 정하고 1분봉 트리거가 맞을 때만 들어갑니다. 최근 8건 승률이 50% 아래로 떨어지거나
+              3연패·손익비 급락이면, 지금 캔들로 다시 돌린 점수가 가장 높은 기법으로 즉시 바꿉니다(교체 후 10분 쿨다운).
+            </span>
+          </div>
+        </div>
+
         <div className="card">
           <div className="card-title">
             <h2>종목</h2>
-            <span className="aside">마진 풀활용 · 단수 무제한 · 실측 스프레드</span>
+            <span className="aside">1분봉 진입 · 기법별 익절/손절 · 실측 스프레드</span>
           </div>
           <div className="rows">
             {(Object.keys(SYMBOLS) as SymbolKey[]).map((key) => {
@@ -232,8 +335,8 @@ export function Cockpit({ settings, engine, onToggleSymbol, onToggleAuto, onEmer
               <b>진행 중인 포지션이 없습니다</b>
               <span>
                 {autoOn
-                  ? '포지션이 비어 있으니 단기 모멘텀 방향으로 첫 진입을 준비합니다. 가격이 0.2 ATR 움직이면 그 방향으로 계속 쌓입니다.'
-                  : '자동매매를 켜면 조건을 기다리지 않고 단기 모멘텀 방향으로 바로 첫 진입하고, 0.2 ATR마다 양방향으로 촘촘히 이어 붙입니다.'}
+                  ? '포지션이 비어 있으니 활성 기법의 1분봉 트리거를 기다립니다. 5분봉 방향과 맞는 신호가 나오면 진입합니다.'
+                  : '자동매매를 켜면 활성 기법의 5분봉 방향 + 1분봉 트리거가 맞을 때만 진입합니다. 변동성이 스프레드의 5배보다 작으면 건너뜁니다.'}
               </span>
             </div>
           ) : (
@@ -290,10 +393,8 @@ export function Cockpit({ settings, engine, onToggleSymbol, onToggleAuto, onEmer
 
         <div className="inline-note">
           <span>
-            포지션이 없으면 단기 모멘텀을 읽어 곧바로 첫 진입합니다. 이후 마지막 진입가에서 0.2 ATR 움직일 때마다
-            유리한 방향(피라미딩)·불리한 방향(물타기) 가리지 않고 한 단씩 이어 붙이며, 포지션 개수 제한은 없습니다.
-            가용 증거금으로 0.01랏을 살 수 있는 한 계속 쌓고, 고정 목표가 없이 수익이 가동선을 넘으면 최고 수익을 따라
-            끌고 가다 되돌리거나 모멘텀이 꺾이면 전량 일괄 청산합니다.
+            기법이 5분봉으로 방향을 정하고 1분봉 신호로 진입합니다. 익절선(3.2 ATR)·손절선(1.8 ATR)·본전 손절·
+            추적 손절로 청산하며, 한 종목에 포지션은 하나입니다. 연속 추가 진입(물타기)은 설정에서 켤 수 있습니다.
           </span>
         </div>
       </div>

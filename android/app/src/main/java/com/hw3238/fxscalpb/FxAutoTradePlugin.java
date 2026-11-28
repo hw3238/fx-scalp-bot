@@ -29,6 +29,7 @@ public class FxAutoTradePlugin extends Plugin {
                     .putString(FxAutoTradeService.KEY_ACCOUNT, cfg.optString("activeAccountId", cfg.optString("accountId", "")))
                     .putString(FxAutoTradeService.KEY_REGION, cfg.optString("region", "london"))
                     .putString(FxAutoTradeService.KEY_SYMBOLS, enabledSymbols(cfg))
+                    .putString(FxAutoTradeService.KEY_STRATEGY, cfg.optString("strategy", FxStrategy.DEFAULT_ID))
                     .putBoolean(FxAutoTradeService.KEY_RUNNING, true)
                     .apply();
 

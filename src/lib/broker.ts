@@ -1,7 +1,8 @@
-import { closeSymbolPositions, fetchAccount, fetchCandles, openOrder, type Candle } from './metaapi';
+import { closeSymbolPositions, fetchAccount, fetchCandles, fetchMtf, openOrder, type Candle, type Timeframe } from './metaapi';
 import type { AccountSnapshot, AppSettings, Position, SymbolKey } from './types';
 import { SYMBOLS, spreadFor } from './types';
 import { keyForBrokerSymbol, resolveBrokerSymbols, SYMBOL_KEYS } from './symbols';
+import { aggregateTo5m } from './strategies';
 
 export interface Broker {
   label: string;
@@ -9,7 +10,10 @@ export interface Broker {
   account(): Promise<AccountSnapshot>;
   open(symbol: string, side: 'long' | 'short', volume: number, comment: string): Promise<void>;
   closeSymbol(symbol: string): Promise<number>;
-  candles(symbol: string, limit?: number): Promise<Candle[]>;
+  /** 단일 타임프레임 (이전 호출 호환) */
+  candles(symbol: string, timeframe?: Timeframe, limit?: number): Promise<Candle[]>;
+  /** 1분봉 + 5분봉 멀티타임프레임 (v1.0.5) */
+  mtf(symbol: string, m1Limit?: number, m5Limit?: number): Promise<{ m1: Candle[]; m5: Candle[] }>;
 }
 
 export class MetaBroker implements Broker {
@@ -29,8 +33,11 @@ export class MetaBroker implements Broker {
     await closeSymbolPositions(this.opt, symbol);
     return 0;
   }
-  candles(symbol: string, limit = 120) {
-    return fetchCandles(this.opt, symbol, '5m', limit);
+  candles(symbol: string, timeframe: Timeframe = '5m', limit = 120) {
+    return fetchCandles(this.opt, symbol, timeframe, limit);
+  }
+  mtf(symbol: string, m1Limit = 240, m5Limit = 120) {
+    return fetchMtf(this.opt, symbol, m1Limit, m5Limit);
   }
 }
 
@@ -46,6 +53,11 @@ interface VPos {
 /** FxPro-MT5 실계좌의 현재 호가 수준을 가상 데모의 시작 가격으로 쓴다. */
 const BASE: Record<SymbolKey, number> = { XAUUSD: 3645.37, BTCUSD: 59951.45, EURUSD: 1.09347 };
 const VOL: Record<SymbolKey, number> = { XAUUSD: 0.55, BTCUSD: 26, EURUSD: 0.00018 };
+/**
+ * 가상 데모 캔들 변동폭 — 실측 스프레드(골드 $0.34 · 비트코인 $15 · 유로 0.00007)보다
+ * 충분히 큰 변동이 있어야 "변동성 > 스프레드 × 5" 조건을 통과해 기법 신호를 체험할 수 있다.
+ */
+const CANDLE_VOL: Record<SymbolKey, number> = { XAUUSD: 1.4, BTCUSD: 70, EURUSD: 0.0005 };
 
 const half = (spread: number) => (Number.isFinite(spread) && spread > 0 ? spread / 2 : 0);
 
@@ -189,29 +201,67 @@ export class VirtualBroker implements Broker {
     return Number(pnl.toFixed(2));
   }
 
-  /** 현재가를 끝점으로 하는 5분봉 120개를 합성 (지표 계산용). */
-  async candles(symbol: string, limit = 120): Promise<Candle[]> {
-    const key = this.keyOf(symbol);
-    if (!key) return [];
-    const vol = VOL[key] * 1.6;
-    const out: Candle[] = [];
+  /** 현재가를 끝점으로 하는 1분봉 시리즈 (분 단위로 고정 — 같은 순간에는 1분·5분봉이 서로 맞물린다). */
+  private m1Cache: Partial<Record<SymbolKey, { minute: number; bars: Candle[] }>> = {};
+
+  private m1Series(key: SymbolKey, count = 300): Candle[] {
+    const minute = Math.floor(Date.now() / 60000);
+    const cached = this.m1Cache[key];
+    if (cached && cached.minute === minute && cached.bars.length >= count) return cached.bars.slice(-count);
+    const meta = SYMBOLS[key];
+    const unit = CANDLE_VOL[key]; // 1분봉 변동폭
+    // 심볼·분 단위로 고정된 시드 — 같은 분 안에서는 같은 캔들이 보인다.
+    let seed = (key.charCodeAt(0) * 7919 + key.length * 104729 + minute * 31) % 2147483647;
+    const rand = () => {
+      seed = (seed * 48271) % 2147483647;
+      return seed / 2147483647;
+    };
+    const bars: Candle[] = [];
     let price = this.price[key];
-    const now = Date.now();
-    for (let i = limit - 1; i >= 0; i--) {
-      const o = price;
-      const drift = (Math.random() - 0.5) * vol;
-      const c = Math.max(0.0001, o + drift);
-      out.push({
-        t: now - i * 5 * 60000,
+    const startIdx = count - 1;
+    const forward: number[] = [];
+    let p = price;
+    for (let i = 0; i <= startIdx; i++) {
+      const phase = Math.floor((i + 5) / 25) % 4;
+      const drift = phase === 0 ? unit * 0.55 : phase === 1 ? -unit * 0.45 : phase === 3 ? unit * 0.2 : -unit * 0.05;
+      const o = p;
+      const c = Math.max(meta.digits === 5 ? 0.0001 : 1, o + drift + (rand() - 0.5) * unit * 2.2);
+      forward.push(c);
+      p = c;
+    }
+    const shift = price - forward[forward.length - 1];
+    let prev = forward[0] + shift - (forward[1] - forward[0]);
+    for (let i = 0; i < count; i++) {
+      const o = i === 0 ? prev : bars[i - 1].c;
+      const c = forward[i] + shift;
+      const wick = Math.abs(c - o) * 0.6 + unit * 0.25 * rand();
+      bars.push({
+        t: (minute - (count - 1 - i)) * 60000,
         o,
         c,
-        h: Math.max(o, c) + Math.random() * vol * 0.3,
-        l: Math.min(o, c) - Math.random() * vol * 0.3,
-        v: 10 + Math.round(Math.random() * 90),
+        h: Math.max(o, c) + wick,
+        l: Math.min(o, c) - wick,
+        v: Math.round(20 + rand() * 80),
       });
-      price = c;
+      prev = c;
     }
-    return out;
+    this.m1Cache[key] = { minute, bars };
+    return bars.slice(-count);
+  }
+
+  async candles(symbol: string, timeframe: Timeframe = '5m', limit = 120): Promise<Candle[]> {
+    const key = this.keyOf(symbol);
+    if (!key) return [];
+    if (timeframe === '1m') return this.m1Series(key, Math.max(limit, 240)).slice(-limit);
+    const m1 = this.m1Series(key, Math.max(limit * 5 + 5, 400));
+    return aggregateTo5m(m1).slice(-limit);
+  }
+
+  async mtf(symbol: string, m1Limit = 240, m5Limit = 120): Promise<{ m1: Candle[]; m5: Candle[] }> {
+    const key = this.keyOf(symbol);
+    if (!key) return { m1: [], m5: [] };
+    const m1 = this.m1Series(key, Math.max(m1Limit, m5Limit * 5 + 5));
+    return { m1: m1.slice(-m1Limit), m5: aggregateTo5m(m1).slice(-m5Limit) };
   }
 }
 

@@ -42,11 +42,12 @@ try {
   });
   const page = await ctx.newPage();
 
-  await page.goto(`${BASE}/?demo=1`, { waitUntil: 'networkidle' });
+  await page.goto(`${BASE}/?demo=1`, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('[data-testid="equity"]');
-  await wait(900);
+  await wait(2000);
   await page.screenshot({ path: path.join(SHOTS, '01-cockpit.png') });
   await page.screenshot({ path: path.join(SHOTS, '01-cockpit-full.png'), fullPage: true });
+  await page.getByTestId('strategy-card').screenshot({ path: path.join(SHOTS, '09-strategy-card.png') });
 
   await page.getByTestId('account-pill').click();
   await wait(450);
@@ -55,12 +56,13 @@ try {
   await page.mouse.click(195, 60);
   await wait(300);
 
-  await page.goto(`${BASE}/?demo=1&tab=report`, { waitUntil: 'networkidle' });
-  await wait(800);
+  await page.goto(`${BASE}/?demo=1&tab=report`, { waitUntil: 'domcontentloaded' });
+  await wait(1200);
   await page.screenshot({ path: path.join(SHOTS, '02-report.png') });
+  await page.screenshot({ path: path.join(SHOTS, '10-report-v105.png'), fullPage: true });
 
-  await page.goto(`${BASE}/?demo=1&tab=settings`, { waitUntil: 'networkidle' });
-  await wait(800);
+  await page.goto(`${BASE}/?demo=1&tab=settings`, { waitUntil: 'domcontentloaded' });
+  await wait(1200);
   await page.screenshot({ path: path.join(SHOTS, '03-settings.png') });
 
   await ctx.close();

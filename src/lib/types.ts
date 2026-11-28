@@ -119,6 +119,12 @@ export interface Basket {
   armed: boolean;
   /** 엔진이 계산한 손절 한도 */
   slUsd: number;
+  /** 기법 익절선 (0 = 고정 익절 없음) */
+  tpUsd: number;
+  /** 본전 손절이 켜지는 이익 */
+  beUsd: number;
+  /** 본전 손절이 켜졌는지 */
+  beOn: boolean;
   /** 가동선 대비 진행 비율(0~100). 추적 중이면 100 */
   progress: number;
   /** 트레일링 청산가 (평균 진입 기준) */
@@ -149,7 +155,9 @@ export interface HistoryEntry {
   avgEntry: number;
   exitPrice: number;
   pnl: number;
-  reason: 'TRAIL' | 'MOMENTUM' | 'SL' | 'MANUAL' | 'TIME';
+  reason: 'TP' | 'TRAIL' | 'MOMENTUM' | 'SL' | 'MANUAL' | 'TIME';
+  /** 이 청산이 어느 매매기법의 거래였는지 (v1.0.5 실시간 승률 집계용) */
+  strategyId?: string;
   openedAt: number;
   closedAt: number;
 }
@@ -179,6 +187,8 @@ export interface AppSettings {
   useWeekendSymbol: boolean;
   pollSec: number;
   autoTrade: boolean;
+  /** 연속 추가 진입(물타기·피라미딩) 사용 여부 — v1.0.5 기본 꺼짐 */
+  stacking: boolean;
 }
 
 export const DEFAULT_ACCOUNT: AccountRef = {
@@ -200,6 +210,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   useWeekendSymbol: true,
   pollSec: 3,
   autoTrade: false,
+  stacking: false,
 };
 
 /** v1.0.2까지 쓰던 브로커 심볼명 — 이 계좌에는 존재하지 않는다(XAUUSD·BTCUSD 404). */

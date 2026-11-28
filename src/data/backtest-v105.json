@@ -1,0 +1,516 @@
+{
+  "generatedAt": "2026-11-28T03:57:44.560Z",
+  "window": {
+    "from": "2026-10-10T05:11:00.000Z",
+    "to": "2026-11-28T03:53:00.000Z"
+  },
+  "datasets": [
+    {
+      "symbol": "XAUUSD",
+      "brokerSymbol": "GOLD",
+      "spread": 0.34,
+      "m1": 19981,
+      "m5": 2998,
+      "from": "2026-11-09T06:04:00.000Z",
+      "to": "2026-11-27T19:39:00.000Z"
+    },
+    {
+      "symbol": "XAUUSD",
+      "brokerSymbol": "GOLD365",
+      "spread": 0.45,
+      "m1": 19981,
+      "m5": 2998,
+      "from": "2026-10-10T05:11:00.000Z",
+      "to": "2026-11-28T03:52:00.000Z"
+    },
+    {
+      "symbol": "BTCUSD",
+      "brokerSymbol": "BITCOIN",
+      "spread": 15,
+      "m1": 19981,
+      "m5": 2998,
+      "from": "2026-11-14T06:39:00.000Z",
+      "to": "2026-11-28T03:53:00.000Z"
+    },
+    {
+      "symbol": "EURUSD",
+      "brokerSymbol": "EURUSD",
+      "spread": 0.00007,
+      "m1": 19981,
+      "m5": 2998,
+      "from": "2026-11-10T00:59:00.000Z",
+      "to": "2026-11-27T21:59:00.000Z"
+    }
+  ],
+  "pool": [
+    {
+      "rank": 1,
+      "id": "bb-rsi-reversal",
+      "trades": 264,
+      "winRate": 0.7159090909090909,
+      "profitFactor": 1.11,
+      "netPct": 6.87,
+      "netUsd": 687.47,
+      "mddPct": 13.1,
+      "score": 51.25
+    },
+    {
+      "rank": 2,
+      "id": "vwap-reversion",
+      "trades": 189,
+      "winRate": 0.708994708994709,
+      "profitFactor": 1.08,
+      "netPct": 3.79,
+      "netUsd": 377.67,
+      "mddPct": 10.13,
+      "score": 49.22
+    },
+    {
+      "rank": 3,
+      "id": "momentum-breakout",
+      "trades": 126,
+      "winRate": 0.626984126984127,
+      "profitFactor": 1.17,
+      "netPct": 7.78,
+      "netUsd": 777.42,
+      "mddPct": 5.96,
+      "score": 48.51
+    },
+    {
+      "rank": 4,
+      "id": "mtf-ema-pullback",
+      "trades": 467,
+      "winRate": 0.7237687366167024,
+      "profitFactor": 1.01,
+      "netPct": 0.75,
+      "netUsd": 75.57,
+      "mddPct": 8.05,
+      "score": 47.86
+    },
+    {
+      "rank": 5,
+      "id": "supertrend-scout",
+      "trades": 160,
+      "winRate": 0.65,
+      "profitFactor": 1.04,
+      "netPct": 1.8,
+      "netUsd": 179.7,
+      "mddPct": 7.11,
+      "score": 44.88
+    }
+  ],
+  "perSymbol": [
+    {
+      "id": "mtf-ema-pullback",
+      "symbol": "XAUUSD",
+      "brokerSymbol": "GOLD",
+      "trades": 347,
+      "winRate": 79.8,
+      "pf": 1.1,
+      "netPct": 7.35,
+      "mddPct": 8.05,
+      "avgHoldMin": 3.7,
+      "score": 56.73,
+      "reasons": {
+        "TP": 5,
+        "TRAIL": 272,
+        "SL": 70,
+        "TIME": 0
+      }
+    },
+    {
+      "id": "bb-rsi-reversal",
+      "symbol": "XAUUSD",
+      "brokerSymbol": "GOLD",
+      "trades": 178,
+      "winRate": 76.4,
+      "pf": 0.99,
+      "netPct": -0.31,
+      "mddPct": 13.1,
+      "avgHoldMin": 3.5,
+      "score": 48.56,
+      "reasons": {
+        "TP": 2,
+        "TRAIL": 134,
+        "SL": 42,
+        "TIME": 0
+      }
+    },
+    {
+      "id": "momentum-breakout",
+      "symbol": "XAUUSD",
+      "brokerSymbol": "GOLD",
+      "trades": 91,
+      "winRate": 67,
+      "pf": 1.16,
+      "netPct": 4.84,
+      "mddPct": 5.96,
+      "avgHoldMin": 3.8,
+      "score": 48.99,
+      "reasons": {
+        "TP": 8,
+        "TRAIL": 53,
+        "SL": 30,
+        "TIME": 0
+      }
+    },
+    {
+      "id": "vwap-reversion",
+      "symbol": "XAUUSD",
+      "brokerSymbol": "GOLD",
+      "trades": 107,
+      "winRate": 72.9,
+      "pf": 0.78,
+      "netPct": -6.42,
+      "mddPct": 10.13,
+      "avgHoldMin": 3.1,
+      "score": 41.58,
+      "reasons": {
+        "TP": 3,
+        "TRAIL": 75,
+        "SL": 29,
+        "TIME": 0
+      }
+    },
+    {
+      "id": "supertrend-scout",
+      "symbol": "XAUUSD",
+      "brokerSymbol": "GOLD",
+      "trades": 115,
+      "winRate": 66.1,
+      "pf": 0.97,
+      "netPct": -0.9,
+      "mddPct": 7.11,
+      "avgHoldMin": 3.5,
+      "score": 43.22,
+      "reasons": {
+        "TP": 5,
+        "TRAIL": 71,
+        "SL": 39,
+        "TIME": 0
+      }
+    },
+    {
+      "id": "mtf-ema-pullback",
+      "symbol": "XAUUSD",
+      "brokerSymbol": "GOLD365",
+      "trades": 11,
+      "winRate": 54.5,
+      "pf": 0.77,
+      "netPct": -1.22,
+      "mddPct": 2.81,
+      "avgHoldMin": 5.9,
+      "score": 35.56,
+      "reasons": {
+        "TP": 0,
+        "TRAIL": 6,
+        "SL": 5,
+        "TIME": 0
+      }
+    },
+    {
+      "id": "bb-rsi-reversal",
+      "symbol": "XAUUSD",
+      "brokerSymbol": "GOLD365",
+      "trades": 7,
+      "winRate": 28.6,
+      "pf": 0.13,
+      "netPct": -1.88,
+      "mddPct": 2.15,
+      "avgHoldMin": 19,
+      "score": 6.38,
+      "reasons": {
+        "TP": 0,
+        "TRAIL": 1,
+        "SL": 4,
+        "TIME": 2
+      }
+    },
+    {
+      "id": "momentum-breakout",
+      "symbol": "XAUUSD",
+      "brokerSymbol": "GOLD365",
+      "trades": 5,
+      "winRate": 20,
+      "pf": 0.11,
+      "netPct": -1.27,
+      "mddPct": 1.27,
+      "avgHoldMin": 37,
+      "score": -3.98,
+      "reasons": {
+        "TP": 0,
+        "TRAIL": 0,
+        "SL": 2,
+        "TIME": 3
+      }
+    },
+    {
+      "id": "vwap-reversion",
+      "symbol": "XAUUSD",
+      "brokerSymbol": "GOLD365",
+      "trades": 5,
+      "winRate": 80,
+      "pf": 9.06,
+      "netPct": 2.25,
+      "mddPct": 0.27,
+      "avgHoldMin": 36.8,
+      "score": 56.56,
+      "reasons": {
+        "TP": 1,
+        "TRAIL": 1,
+        "SL": 0,
+        "TIME": 3
+      }
+    },
+    {
+      "id": "supertrend-scout",
+      "symbol": "XAUUSD",
+      "brokerSymbol": "GOLD365",
+      "trades": 6,
+      "winRate": 33.3,
+      "pf": 0.02,
+      "netPct": -3.91,
+      "mddPct": 3.99,
+      "avgHoldMin": 41.5,
+      "score": 3.58,
+      "reasons": {
+        "TP": 0,
+        "TRAIL": 0,
+        "SL": 4,
+        "TIME": 2
+      }
+    },
+    {
+      "id": "mtf-ema-pullback",
+      "symbol": "BTCUSD",
+      "brokerSymbol": "BITCOIN",
+      "trades": 106,
+      "winRate": 50,
+      "pf": 0.83,
+      "netPct": -4.45,
+      "mddPct": 7.72,
+      "avgHoldMin": 4,
+      "score": 30.91,
+      "reasons": {
+        "TP": 2,
+        "TRAIL": 51,
+        "SL": 53,
+        "TIME": 0
+      }
+    },
+    {
+      "id": "bb-rsi-reversal",
+      "symbol": "BTCUSD",
+      "brokerSymbol": "BITCOIN",
+      "trades": 76,
+      "winRate": 63.2,
+      "pf": 1.45,
+      "netPct": 7.22,
+      "mddPct": 4.04,
+      "avgHoldMin": 3.4,
+      "score": 51.14,
+      "reasons": {
+        "TP": 3,
+        "TRAIL": 45,
+        "SL": 28,
+        "TIME": 0
+      }
+    },
+    {
+      "id": "momentum-breakout",
+      "symbol": "BTCUSD",
+      "brokerSymbol": "BITCOIN",
+      "trades": 29,
+      "winRate": 58.6,
+      "pf": 1.45,
+      "netPct": 5.3,
+      "mddPct": 4.96,
+      "avgHoldMin": 2.3,
+      "score": 47.4,
+      "reasons": {
+        "TP": 6,
+        "TRAIL": 11,
+        "SL": 12,
+        "TIME": 0
+      }
+    },
+    {
+      "id": "vwap-reversion",
+      "symbol": "BTCUSD",
+      "brokerSymbol": "BITCOIN",
+      "trades": 68,
+      "winRate": 63.2,
+      "pf": 1.24,
+      "netPct": 3.95,
+      "mddPct": 3.63,
+      "avgHoldMin": 2.9,
+      "score": 47.49,
+      "reasons": {
+        "TP": 2,
+        "TRAIL": 41,
+        "SL": 25,
+        "TIME": 0
+      }
+    },
+    {
+      "id": "supertrend-scout",
+      "symbol": "BTCUSD",
+      "brokerSymbol": "BITCOIN",
+      "trades": 39,
+      "winRate": 66.7,
+      "pf": 1.67,
+      "netPct": 6.61,
+      "mddPct": 2.43,
+      "avgHoldMin": 4,
+      "score": 54.87,
+      "reasons": {
+        "TP": 3,
+        "TRAIL": 23,
+        "SL": 13,
+        "TIME": 0
+      }
+    },
+    {
+      "id": "mtf-ema-pullback",
+      "symbol": "EURUSD",
+      "brokerSymbol": "EURUSD",
+      "trades": 3,
+      "winRate": 66.7,
+      "pf": 0.13,
+      "netPct": -0.93,
+      "mddPct": 1.06,
+      "avgHoldMin": 5.3,
+      "score": 16.07,
+      "reasons": {
+        "TP": 0,
+        "TRAIL": 2,
+        "SL": 1,
+        "TIME": 0
+      }
+    },
+    {
+      "id": "bb-rsi-reversal",
+      "symbol": "EURUSD",
+      "brokerSymbol": "EURUSD",
+      "trades": 3,
+      "winRate": 100,
+      "pf": 99,
+      "netPct": 1.84,
+      "mddPct": 0,
+      "avgHoldMin": 1.7,
+      "score": 61.36,
+      "reasons": {
+        "TP": 1,
+        "TRAIL": 2,
+        "SL": 0,
+        "TIME": 0
+      }
+    },
+    {
+      "id": "momentum-breakout",
+      "symbol": "EURUSD",
+      "brokerSymbol": "EURUSD",
+      "trades": 1,
+      "winRate": 0,
+      "pf": 0,
+      "netPct": -1.09,
+      "mddPct": 1.09,
+      "avgHoldMin": 4,
+      "score": -27.82,
+      "reasons": {
+        "TP": 0,
+        "TRAIL": 0,
+        "SL": 1,
+        "TIME": 0
+      }
+    },
+    {
+      "id": "vwap-reversion",
+      "symbol": "EURUSD",
+      "brokerSymbol": "EURUSD",
+      "trades": 9,
+      "winRate": 100,
+      "pf": 99,
+      "netPct": 4.01,
+      "mddPct": 0,
+      "avgHoldMin": 2.2,
+      "score": 80.65,
+      "reasons": {
+        "TP": 0,
+        "TRAIL": 9,
+        "SL": 0,
+        "TIME": 0
+      }
+    },
+    {
+      "id": "supertrend-scout",
+      "symbol": "EURUSD",
+      "brokerSymbol": "EURUSD",
+      "trades": 0,
+      "winRate": 0,
+      "pf": 0,
+      "netPct": 0,
+      "mddPct": 0,
+      "avgHoldMin": 0,
+      "score": -30,
+      "reasons": {
+        "TP": 0,
+        "TRAIL": 0,
+        "SL": 0,
+        "TIME": 0
+      }
+    }
+  ],
+  "oos": [
+    {
+      "id": "mtf-ema-pullback",
+      "trainTrades": 261,
+      "trainWinRate": 71.3,
+      "trainPf": 0.99,
+      "testTrades": 205,
+      "testWinRate": 74.1,
+      "testPf": 1.05,
+      "testNetPct": 2.2600000000000002
+    },
+    {
+      "id": "bb-rsi-reversal",
+      "trainTrades": 149,
+      "trainWinRate": 69.8,
+      "trainPf": 0.91,
+      "testTrades": 114,
+      "testWinRate": 73.7,
+      "testPf": 1.41,
+      "testNetPct": 9.040000000000001
+    },
+    {
+      "id": "momentum-breakout",
+      "trainTrades": 75,
+      "trainWinRate": 60,
+      "trainPf": 1.1,
+      "testTrades": 51,
+      "testWinRate": 66.7,
+      "testPf": 1.31,
+      "testNetPct": 4.830000000000001
+    },
+    {
+      "id": "vwap-reversion",
+      "trainTrades": 176,
+      "trainWinRate": 70.5,
+      "trainPf": 1.04,
+      "testTrades": 12,
+      "testWinRate": 75,
+      "testPf": 1.67,
+      "testNetPct": 1.5500000000000003
+    },
+    {
+      "id": "supertrend-scout",
+      "trainTrades": 90,
+      "trainWinRate": 66.7,
+      "trainPf": 0.98,
+      "testTrades": 69,
+      "testWinRate": 62.3,
+      "testPf": 1.12,
+      "testNetPct": 2.1599999999999997
+    }
+  ]
+}

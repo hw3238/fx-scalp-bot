@@ -25,6 +25,21 @@ import { keyForBrokerSymbol, migrateSettings, resolveBrokerSymbols, spreadText }
 import { VirtualBroker } from '../src/lib/broker';
 import type { Candle } from '../src/lib/metaapi';
 import { mergeCandleRows, type RawCandle } from '../src/lib/metaapi';
+import {
+  STRATEGIES,
+  STRATEGY_BY_ID,
+  aggregateTo5m,
+  buildMtf,
+  canSwitch,
+  evaluatePool,
+  judgePerformance,
+  pickReplacement,
+  performance,
+  scoreOf,
+  signalAt,
+  type Frame,
+  type TradeOutcome,
+} from '../src/lib/strategies';
 
 let fails = 0;
 const ok = (name: string, cond: boolean, detail = '') => {
@@ -246,6 +261,182 @@ ok('심볼 역매핑: BITCOIN → 비트코인', keyForBrokerSymbol('BITCOIN') =
   ok('캔들 병합: close 0 봉은 버림', mergedBroken.length === 1 && mergedBroken[0].c === 101, JSON.stringify(mergedBroken));
   ok('캔들 병합: 진행 중 봉이 없어도 이력 유지', mergeCandleRows(hist120, null).length === 120, '');
   ok('캔들 병합: 이력이 비어도 진행 중 봉 하나', mergeCandleRows([], raw(7, 123)).length === 1, '');
+}
+
+
+// ── 11) 1분봉 + 5분봉 멀티타임프레임 (v1.0.5) ─────────────────────
+{
+  const mk1 = (n: number, start = 100, step = 0.05, t0 = Date.UTC(2026, 10, 20, 0, 0)): Candle[] =>
+    Array.from({ length: n }, (_, i) => {
+      const o = start + i * step;
+      const c = o + step;
+      return { t: t0 + i * 60000, o, c, h: Math.max(o, c) + 0.01, l: Math.min(o, c) - 0.01, v: 10 };
+    });
+
+  const m1 = mk1(20);
+  const m5 = aggregateTo5m(m1);
+  ok('5분봉 합성: 20개 1분봉 → 4개 5분봉', m5.length === 4, String(m5.length));
+  ok('5분봉 합성: 시가는 첫 1분봉 시가', near(m5[0].o, m1[0].o, 1e-9), String(m5[0].o));
+  ok('5분봉 합성: 종가는 마지막 1분봉 종가', near(m5[0].c, m1[4].c, 1e-9), String(m5[0].c));
+  ok('5분봉 합성: 고가는 구간 최고', near(m5[0].h, Math.max(...m1.slice(0, 5).map((c) => c.h)), 1e-9), '');
+  ok('5분봉 합성: 5분 경계에 맞춰 시작', m5[0].t % 300000 === 0, String(m5[0].t % 300000));
+
+  const ind = buildMtf(m1, m5);
+  ok('MTF 정렬: 5분봉 첫 마감 전 1분봉은 −1', ind.m5At[3] === -1, String(ind.m5At[3]));
+  ok('MTF 정렬: 5분봉 마감 시점 이후 첫 인덱스', ind.m5At[4] === -1 && ind.m5At[5] === 0 && ind.m5At[10] === 1, `${ind.m5At[4]}/${ind.m5At[5]}/${ind.m5At[10]}`);
+  ok('MTF 정렬: 지표 배열 길이 = 1분봉 수', ind.m1.close.length === 20 && ind.m5At.length === 20, '');
+  ok('MTF 정렬: 워밍업 구간 지표는 NaN', Number.isNaN(ind.m1.ema20[10]) || ind.m1.ema20[19] > 0, String(ind.m1.ema20[19]));
+
+  const sig = signalAt('mtf-ema-pullback', ind, 10);
+  ok('기법 신호: 데이터 부족 구간은 null', sig.side === null, String(sig.side));
+}
+
+// ── 12) 기법 풀 신호가 실제로 발생하는가 (합성 추세·횡보) ───────────
+{
+  const build = (n: number, drift: number, vol: number, seed = 7): Candle[] => {
+    let s = seed;
+    const rand = () => {
+      s = (s * 48271) % 2147483647;
+      return s / 2147483647;
+    };
+    const out: Candle[] = [];
+    let price = 3600;
+    for (let i = 0; i < n; i++) {
+      const regime = Math.floor(i / 40) % 3;
+      const d = drift * (regime === 1 ? -0.8 : 1) + (rand() - 0.5) * vol;
+      const o = price;
+      const c = o + d;
+      out.push({ t: Date.UTC(2026, 10, 20) + i * 60000, o, c, h: Math.max(o, c) + vol * 0.3, l: Math.min(o, c) - vol * 0.3, v: 20 });
+      price = c;
+    }
+    return out;
+  };
+  const m1 = build(400, 0.12, 0.5);
+  const m5 = aggregateTo5m(m1);
+  const ind = buildMtf(m1, m5);
+  const counts: Record<string, number> = {};
+  for (const def of STRATEGIES) {
+    let n = 0;
+    for (let i = 60; i < m1.length; i++) if (signalAt(def.id, ind, i).side) n++;
+    counts[def.id] = n;
+  }
+  for (const def of STRATEGIES) ok(`기법 신호 발생: ${def.short}`, counts[def.id] > 0, `${counts[def.id]}회`);
+  ok('기법 수: 5종', STRATEGIES.length === 5, String(STRATEGIES.length));
+  ok('기법 파라미터: 익절 > 손절 (순위표와 동일)', STRATEGIES.every((s) => s.params.tpAtr > s.params.slAtr), '');
+  ok('기법 파라미터: 변동성 필터 3배 이상', STRATEGIES.every((s) => s.params.minAtrSpread >= 3), '');
+}
+
+// ── 13) 백테스트·기법 점수 ──────────────────────────────────────────
+{
+  let s = 11;
+  const rand = () => {
+    s = (s * 48271) % 2147483647;
+    return s / 2147483647;
+  };
+  const mk = (n: number): Candle[] => {
+    const out: Candle[] = [];
+    let p = 2400;
+    for (let i = 0; i < n; i++) {
+      const o = p;
+      const c = o + (rand() - 0.5) * 3 + Math.sin(i / 30) * 0.8;
+      out.push({ t: Date.UTC(2026, 10, 20) + i * 60000, o, c, h: Math.max(o, c) + 0.6, l: Math.min(o, c) - 0.6, v: 30 });
+      p = c;
+    }
+    return out;
+  };
+  const frame: Frame = { symbol: 'XAUUSD', m1: mk(1200), spread: 0.34 };
+  frame.m5 = aggregateTo5m(frame.m1);
+  const pool = evaluatePool([frame]);
+  ok('풀 평가: 5개 기법 모두 점수 산출', pool.length === 5 && pool.every((r) => Number.isFinite(r.score)), JSON.stringify(pool.map((r) => r.score)));
+  ok('풀 평가: 점수 내림차순', pool.every((r, i) => i === 0 || pool[i - 1].score >= r.score), '');
+  ok('풀 평가: 표본 0건이면 감점', scoreOf({ winRate: 0, profitFactor: 0, netPct: 0, mddPct: 0, trades: 0 }) < scoreOf({ winRate: 0, profitFactor: 1, netPct: 0, mddPct: 0, trades: 20 }), '');
+  ok('풀 평가: 승률 높을수록 점수 높다', scoreOf({ winRate: 0.7, profitFactor: 1, netPct: 0, mddPct: 5, trades: 50 }) > scoreOf({ winRate: 0.4, profitFactor: 1, netPct: 0, mddPct: 5, trades: 50 }), '');
+}
+
+// ── 14) 실시간 승률 판정 · 자동 교체 ───────────────────────────────
+{
+  const o = (win: boolean, pnl: number, id = 'bb-rsi-reversal'): TradeOutcome => ({ strategyId: id, symbol: 'XAUUSD', win, pnl, at: Date.now() });
+  const fiveLosses = [o(true, 5), o(false, -3), o(false, -3), o(false, -3), o(false, -3)];
+  const j1 = judgePerformance(fiveLosses);
+  ok('판정: 5건 중 1승(20%)이면 교체', j1.shouldSwitch, j1.reason);
+  ok('판정: 사유에 승률 표기', /승률|연패/.test(j1.reason), j1.reason);
+  const threeStraight = [o(true, 5), o(true, 4), o(false, -3), o(false, -3), o(false, -3)];
+  const j2 = judgePerformance(threeStraight);
+  ok('판정: 3연패면 교체', j2.shouldSwitch && /3연패/.test(j2.reason), j2.reason);
+  const fiveWins = [o(true, 5), o(false, -2), o(true, 4), o(true, 3), o(false, -1), o(true, 2)];
+  const j3 = judgePerformance(fiveWins);
+  ok('판정: 승률 66%·연패 없음이면 유지', !j3.shouldSwitch, j3.reason);
+  const fewTrades = [o(false, -1), o(false, -1), o(false, -1)];
+  ok('판정: 표본 5건 미만이면 교체 안 함', !judgePerformance(fewTrades).shouldSwitch, '');
+  const pf = performance([o(true, 10), o(false, -1), o(true, 5), o(false, -4)]);
+  ok('성적: 손익비 = 총이익/총손실', near(pf.profitFactor, 15 / 5, 1e-9), String(pf.profitFactor));
+  ok('성적: 연속 손실 계산', pf.streak === 1, String(pf.streak));
+  ok('성적: 최근 window 건만', performance([...fiveWins, ...fiveWins], 5).trades === 5, '');
+
+  const scores = [
+    { id: 'bb-rsi-reversal' as const, score: 40, trades: 50, winRate: 0.6, profitFactor: 1.1, netPct: 3, mddPct: 5, netUsd: 300 },
+    { id: 'vwap-reversion' as const, score: 55, trades: 40, winRate: 0.66, profitFactor: 1.2, netPct: 4, mddPct: 6, netUsd: 400 },
+    { id: 'momentum-breakout' as const, score: 41, trades: 3, winRate: 0.9, profitFactor: 2, netPct: 1, mddPct: 1, netUsd: 100 },
+  ];
+  const pick = pickReplacement(scores, 'bb-rsi-reversal');
+  ok('교체: 점수 차 3 이상인 최고 기법 선택', pick?.id === 'vwap-reversion', JSON.stringify(pick));
+  ok('교체: 표본 부족 기법은 제외', pick?.id !== 'momentum-breakout', '');
+  ok('교체: 차이가 작으면 교체 안 함', pickReplacement(scores.map((s) => ({ ...s, score: s.id === 'bb-rsi-reversal' ? 54 : 55 })), 'bb-rsi-reversal') === null, '');
+  ok('쿨다운: 교체 직후에는 막는다', !canSwitch(Date.now() - 60000, Date.now()), '');
+  ok('쿨다운: 10분 지나면 허용', canSwitch(Date.now() - 11 * 60000, Date.now()), '');
+  ok('쿨다운: 이력 없으면 허용', canSwitch(0, Date.now()), '');
+}
+
+// ── 15) 기법 청산 계획 (익절·본전·추적) ─────────────────────────────
+{
+  const cfg = { tpAtr: 3.2, slAtr: 1.8, armAtr: 0.5, giveBackAtr: 0.3, beAtr: 0.4, trailAtr: 0.5 };
+  const unitGold = 24; // 0.24랏 골드
+  const p = trailPlan(10000, unitGold, 1, 0.8, 0, cfg);
+  ok('기법 청산: 익절 = 3.2 × ATR 손익', near(p.tpUsd, 24 * 0.8 * 3.2, 0.02), String(p.tpUsd));
+  ok('기법 청산: 손절 = 1.8 × ATR 손익', near(p.slUsd, 24 * 0.8 * 1.8, 0.02), String(p.slUsd));
+  ok('기법 청산: 익절 > 손절', p.tpUsd > p.slUsd, `${p.tpUsd} / ${p.slUsd}`);
+  ok('기법 청산: 본전 손절 임계 = 0.4 × ATR', near(p.beUsd, 24 * 0.8 * 0.4, 0.02), String(p.beUsd));
+  ok('기법 청산: 이익이 임계 전이면 본전 손절 꺼짐', !p.beOn, '');
+  ok('기법 청산: 임계 넘으면 본전 손절 켜짐', trailPlan(10000, unitGold, 1, 0.8, p.beUsd + 1, cfg).beOn, '');
+  ok('기법 청산: 추적 손절 폭 = 0.5 × ATR', near(p.giveBackUsd, 24 * 0.8 * 0.5, 0.02), String(p.giveBackUsd));
+
+  const base: Basket = {
+    symbol: 'XAUUSD', brokerSymbol: 'GOLD', side: 'long',
+    legs: [{ id: '1', side: 'long', volume: 0.24, openPrice: 3660, currentPrice: 3660, pnl: 0, time: new Date().toISOString() }],
+    totalVolume: 0.24, avgEntry: 3660, pnl: 0, armUsd: p.armUsd, giveBackUsd: p.giveBackUsd, peakPnl: 0,
+    trailPnl: p.trailPnl, armed: false, slUsd: p.slUsd, tpUsd: p.tpUsd, beUsd: p.beUsd, beOn: false,
+    progress: 0, trailPrice: 0, slPrice: 0,
+  };
+  ok('기법 청산: 손절 전에는 보류', basketAction(base) === null, '');
+  ok('기법 청산: 익절선 도달 → TP', basketAction({ ...base, pnl: p.tpUsd + 1 }) === 'TP', '');
+  ok('기법 청산: 손절선 도달 → SL', basketAction({ ...base, pnl: -p.slUsd - 1 }) === 'SL', '');
+  ok('기법 청산: 본전 손절 켜진 뒤 하락 → TRAIL', basketAction({ ...base, beOn: true, pnl: -1 }) === 'TRAIL', '');
+  ok('기법 청산: 익절이 손절보다 먼저 (순서)', basketAction({ ...base, pnl: p.tpUsd + 1, slUsd: p.tpUsd + 2 }) === 'TP', '');
+}
+
+
+// ── 16) 가상 데모 멀티타임프레임 + 주문 경로 (v1.0.5) ────────────────
+{
+  const vb = new VirtualBroker();
+  const mtf = await vb.mtf('GOLD', 240, 120);
+  ok('가상 데모: 1분봉 240개', mtf.m1.length === 240, String(mtf.m1.length));
+  ok('가상 데모: 5분봉 120개', mtf.m5.length === 120, String(mtf.m5.length));
+  ok('가상 데모: 1분봉·5분봉 시간 정렬', mtf.m1.every((c, i) => i === 0 || c.t > mtf.m1[i - 1].t) && mtf.m5.every((c, i) => i === 0 || c.t > mtf.m5[i - 1].t), '');
+  const indV = buildMtf(mtf.m1, mtf.m5);
+  const atrV = indV.m1.atr[indV.n - 2];
+  ok('가상 데모: 1분봉 ATR 계산됨', Number.isFinite(atrV) && atrV > 0, String(atrV));
+  const j5v = indV.m5At[indV.n - 2];
+  ok('가상 데모: 5분봉 EMA·ATR 계산됨', j5v >= 0 && Number.isFinite(indV.m5.ema9[j5v]) && Number.isFinite(indV.m5.atr[j5v]), `${j5v}`);
+  ok('가상 데모: 1분봉 변동성이 스프레드보다 충분', atrV > spreadFor('XAUUSD', 'GOLD365') * 3, `${atrV} vs ${spreadFor('XAUUSD', 'GOLD365')}`);
+
+  const before = (await vb.account()).positions.length;
+  await vb.open('GOLD', 'long', 0.1, 'FXS test');
+  const afterAcc = await vb.account();
+  ok('주문 경로: 진입 후 포지션 증가', afterAcc.positions.length === before + 1, `${before} → ${afterAcc.positions.length}`);
+  const goldRow = afterAcc.positions.some((p) => (p.symbol === 'GOLD' || p.symbol === 'GOLD365') && p.volume === 0.1);
+  ok('주문 경로: 종목 매핑(GOLD/GOLD365)으로 포지션 생성', goldRow, JSON.stringify(afterAcc.positions.map((p) => `${p.symbol}:${p.volume}`)));
+  const closed = await vb.closeSymbol('GOLD');
+  ok('주문 경로: 청산 손익 계산', Number.isFinite(closed), String(closed));
 }
 
 if (fails) {

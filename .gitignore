@@ -30,3 +30,4 @@ data/*.json
 # 서명 관련 부산물
 docs/release/*.idsig
 data/fxpro-5m/
+data/fxpro-1m/

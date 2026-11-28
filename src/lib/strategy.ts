@@ -248,7 +248,7 @@ export function valuePerPriceUnit(symbol: SymbolKey): number {
 export interface TrailPlan {
   /** 트레일링(수익 추적)을 켜는 최소 합산 수익 */
   armUsd: number;
-  /** 최고 합산 수익 대비 허용 되돌림 */
+  /** 최 합산 수익 대비 허용 되돌림 */
   giveBackUsd: number;
   /** 관측된 최고 합산 수익 */
   peakUsd: number;
@@ -258,7 +258,32 @@ export interface TrailPlan {
   armed: boolean;
   /** 손절 한도 */
   slUsd: number;
+  /** 이 수익에 닿으면 바로 익절 (0 = 고정 익절 없음) */
+  tpUsd: number;
+  /** 본전 손절이 켜지는 이익 (0 = 끔) */
+  beUsd: number;
+  /** 본전 손절이 켜졌는지 */
+  beOn: boolean;
 }
+
+/** 기법별 청산 배수 (1분봉 ATR 기준) */
+export interface TrailingConfig {
+  /** 익절 = tpAtr × ATR 손익, 0 이면 고정 익절 없음 */
+  tpAtr: number;
+  /** 손절 = slAtr × ATR 손익 */
+  slAtr: number;
+  /** 이만큼 벌면 추적 시작 */
+  armAtr: number;
+  /** 최고 수익 대비 되돌림 (trailAtr 이 0일 때 쓰는 옛 방식) */
+  giveBackAtr: number;
+  /** 본전 손절을 켜는 이익 (0 = 끔) */
+  beAtr: number;
+  /** 추적 손절 폭 — 최고 수익 대비 (0 = 트레일링 끔) */
+  trailAtr: number;
+}
+
+/** v1.0.4까지의 기본 청산 배수 — 설정이 없으면 이 값을 쓴다. */
+export const DEFAULT_TRAILING: TrailingConfig = { tpAtr: 0, slAtr: 1.2, armAtr: 0.5, giveBackAtr: 0.3, beAtr: 0, trailAtr: 0 };
 
 function clamp(v: number, lo: number, hi: number) {
   return Math.min(hi, Math.max(lo, v));
@@ -266,9 +291,10 @@ function clamp(v: number, lo: number, hi: number) {
 
 /**
  * 고정 목표가 없는 트레일링 일괄 청산 계획.
- * - 가동선: 자본의 0.15% 와 1ATR 손익의 50% 중 큰 값. 이만큼 벌면 "끌고 가기" 시작.
- * - 되돌림: 1ATR 손익의 30%를 기준으로 가동선의 25~60% 범위로 제한.
- * - 손절: 1ATR 손익(최소 자본의 1.2%), 자본의 25%를 넘지 않게.
+ * - 가동선: 자본의 0.15% 와 cfg.armAtr × ATR 손익 중 큰 값. 이만큼 벌면 "끌고 가기" 시작.
+ * - 되돌림: cfg.giveBackAtr × ATR 손익을 가동선의 25~60% 범위로 제한.
+ * - 손절: cfg.slAtr × ATR 손익(최소 자본의 1.2%), 자본의 25%를 넘지 않게.
+ * - 익절: cfg.tpAtr > 0 이면 그만큼 벌었을 때 바로 확정(v1.0.5 기법별 익절).
  * 즉, 잘 터질 때는 최고 수익을 계속 갱신하며 끌고 가고, 꺾여 되돌림이 나오면 그 자리에서 수익을 확정한다.
  */
 export function trailPlan(
@@ -277,25 +303,37 @@ export function trailPlan(
   _legs: number,
   atrValue: number,
   peakInput = 0,
+  cfg: TrailingConfig = DEFAULT_TRAILING,
 ): TrailPlan {
   const cap = Number.isFinite(equity) && equity > 0 ? equity : 10000;
   const atrUsd = Number.isFinite(atrValue) && atrValue > 0 && Number.isFinite(unitPerPrice) && unitPerPrice > 0
     ? unitPerPrice * atrValue
     : 0;
-  const armUsd = Math.max(cap * 0.0015, atrUsd * 0.5);
+  const armMult = Number.isFinite(cfg.armAtr) && cfg.armAtr > 0 ? cfg.armAtr : DEFAULT_TRAILING.armAtr;
+  const giveMult = Number.isFinite(cfg.giveBackAtr) && cfg.giveBackAtr > 0 ? cfg.giveBackAtr : DEFAULT_TRAILING.giveBackAtr;
+  const slMult = Number.isFinite(cfg.slAtr) && cfg.slAtr > 0 ? cfg.slAtr : DEFAULT_TRAILING.slAtr;
+  const armUsd = Math.max(cap * 0.0015, atrUsd * armMult);
   const giveBackUsd = atrUsd > 0
-    ? clamp(atrUsd * 0.30, armUsd * 0.25, armUsd * 0.6)
+    ? clamp(atrUsd * giveMult, armUsd * 0.25, armUsd * 0.6)
     : armUsd * 0.4;
   const peakUsd = Math.max(Number.isFinite(peakInput) ? peakInput : 0, 0);
-  const slUsd = Math.min(cap * 0.25, Math.max(cap * 0.012, atrUsd * 1.2));
+  // 기법 모드에서는 손절을 ATR 배수 그대로 쓴다 — 자본 1.2% 바닥을 두면 익절:손절 비율이 깨진다.
+  const slFloor = cap * 0.002;
+  const slUsd = Math.min(cap * 0.25, Math.max(slFloor, atrUsd * slMult));
   const armed = peakUsd >= armUsd;
+  const trailMult = Number.isFinite(cfg.trailAtr) && cfg.trailAtr > 0 ? cfg.trailAtr : 0;
+  const giveBankUsd = trailMult > 0 ? atrUsd * trailMult : giveBackUsd;
+  const beUsd = Number.isFinite(cfg.beAtr) && cfg.beAtr > 0 && atrUsd > 0 ? atrUsd * cfg.beAtr : 0;
   return {
     armUsd: round2(armUsd),
-    giveBackUsd: round2(giveBackUsd),
+    giveBackUsd: round2(giveBankUsd),
     peakUsd: round2(Math.max(peakUsd, 0)),
-    trailPnl: round2(peakUsd - giveBackUsd),
+    trailPnl: round2(peakUsd - giveBankUsd),
     armed,
     slUsd: round2(slUsd),
+    tpUsd: cfg.tpAtr > 0 && atrUsd > 0 ? round2(atrUsd * cfg.tpAtr) : 0,
+    beUsd: round2(beUsd),
+    beOn: beUsd > 0 && peakUsd >= beUsd,
   };
 }
 
@@ -313,6 +351,10 @@ export interface BuildOptions {
   peaks?: Partial<Record<SymbolKey, number>>;
   /** 계좌 레버리지 (마진 산정) */
   leverage?: number;
+  /** 현재 활성 기법의 청산 배수 */
+  trail?: TrailingConfig;
+  /** 종목별로 진입 당시 고정한 청산 배수 (교체 뒤에도 기존 포지션은 그대로) */
+  plans?: Partial<Record<SymbolKey, TrailingConfig>>;
 }
 
 /** 열린 포지션들을 종목별 묶음(포지션 묶음)으로 만든다. */
@@ -342,7 +384,7 @@ export function buildBaskets(
     const pnl = legs.reduce((a, l) => a + l.pnl, 0);
     const unit = valuePerPriceUnit(key) * totalVolume;
     const atrValue = opts.atrs[key] ?? NaN;
-    const plan = trailPlan(opts.equity, unit, legs.length, atrValue, Math.max(pnl, opts.peaks?.[key] ?? 0));
+    const plan = trailPlan(opts.equity, unit, legs.length, atrValue, Math.max(pnl, opts.peaks?.[key] ?? 0), opts.plans?.[key] ?? opts.trail);
     const armed = plan.armed;
     const progress = armed
       ? 100
@@ -363,6 +405,9 @@ export function buildBaskets(
       trailPnl: plan.trailPnl,
       armed,
       slUsd: plan.slUsd,
+      tpUsd: plan.tpUsd,
+      beUsd: plan.beUsd,
+      beOn: plan.beOn,
       progress,
       trailPrice: priceForPnl(side, avgEntry, unit, plan.trailPnl),
       slPrice: priceForPnl(side, avgEntry, unit, -plan.slUsd),
@@ -405,16 +450,20 @@ export function shouldAdd(
   return moved >= atrValue * ADD_ATR - 1e-9;
 }
 
-export type BasketAction = 'TRAIL' | 'MOMENTUM' | 'SL' | null;
+export type BasketAction = 'TP' | 'TRAIL' | 'MOMENTUM' | 'SL' | null;
 
 /**
  * 청산 판단.
  * 1) 손절 한도 → SL
- * 2) 가동선을 넘긴 뒤 최고 수익 대비 되돌림 → TRAIL (수익 확정)
- * 3) 가동선을 넘긴 뒤 모멘텀이 꺾임 → MOMENTUM (수익 확정)
+ * 2) 기법 익절선 도달 → TP (v1.0.5)
+ * 3) 가동선을 넘긴 뒤 최고 수익 대비 되돌림 → TRAIL (수익 확정)
+ * 4) 가동선을 넘긴 뒤 모멘텀이 꺾임 → MOMENTUM (수익 확정)
  */
 export function basketAction(basket: Basket, momentumBroken = false): BasketAction {
   if (basket.pnl <= -basket.slUsd) return 'SL';
+  if (basket.tpUsd > 0 && basket.pnl >= basket.tpUsd) return 'TP';
+  // 본전 손절: 이익이 beUsd 까지 갔다가 다시 0 아래로 돌아오면 그 자리에서 정리한다.
+  if (basket.beOn && basket.pnl <= 0) return 'TRAIL';
   if (basket.armed && basket.pnl <= basket.trailPnl) return 'TRAIL';
   if (basket.armed && momentumBroken && basket.pnl > 0) return 'MOMENTUM';
   return null;
