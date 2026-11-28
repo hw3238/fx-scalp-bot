@@ -196,6 +196,17 @@ export function Cockpit({ settings, engine, onToggleSymbol, onToggleAuto, onEmer
               );
             })}
           </div>
+          {(() => {
+            const issueKeys = (Object.keys(SYMBOLS) as SymbolKey[]).filter((k) => state.feedIssues[k]);
+            if (issueKeys.length === 0) return null;
+            return (
+              <div className="status-box err" style={{ marginTop: 12 }} data-testid="feed-issue">
+                {issueKeys.map((k) => SYMBOLS[k].name).join('·')} 5분봉 이력을 받지 못해 진입 신호를 계산하지 못했습니다.
+                이 계좌는 현재가(current-price)와 현재 봉(current-candles)만 제공하고 캔들 이력(history)은 404입니다.
+                가격·스프레드 표시는 정상입니다.
+              </div>
+            );
+          })()}
           <div className="inline-note" style={{ marginTop: 4 }}>
             <span>
               실계좌(515860831)에는 XAUUSD·BTCUSD가 없어 골드는 GOLD, 비트코인은 BITCOIN으로 주문합니다.

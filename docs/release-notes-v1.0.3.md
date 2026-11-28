@@ -48,14 +48,16 @@
 ### 4. 그 밖에
 
 - 「심볼 확인」이 늘 실패하던 원인을 고쳤습니다. v1.0.2는 `GET /symbols/{symbol}`(이 계좌에서 전부 404)을 썼고, 실제 명세 경로 `GET /symbols/{symbol}/specification`으로 바꿔 계약 단위까지 확인합니다.
+- **5분봉 이력(캔들) API가 이 계좌에서 404입니다.** `symbols/{symbol}/candles`와 `historical-market-data/...`가 모두 없고, `symbols/{symbol}/current-candles/{tf}`(현재 봉 한 개)와 `current-price`만 동작합니다. v1.0.2는 이 상황을 로그에만 반복 출력했고, v1.0.3은 종목 카드에 "5분봉 이력을 받지 못해 진입 신호를 계산하지 못했습니다"라고 한 번에 보여 주며 로그는 5분에 한 번만 남깁니다. 가격·스프레드 표시는 정상입니다.
 - Android 백그라운드 감시 서비스도 실제 심볼(`GOLD`·`GOLD365`·`BITCOIN`)의 계약 단위를 알도록 고쳤습니다(이전에는 모르는 심볼을 골드 계약 100으로 계산).
 - 백그라운드 서비스를 켤 때 오늘 실제로 쓸 심볼명(주말이면 `GOLD365`)을 넘겨, 화면이 꺼져 있어도 주말 전환이 유지됩니다.
 
 ## 검증
 
 - 엔진 단위 검증 85항목 통과 (`npm run check:engine`) — 실계좌 심볼 매핑·주말 전환·설정 마이그레이션·가상 데모 왕복 스프레드 비용 포함
-- `tsc -b` 오류 0 · `vite build` 성공 (JS 217.70 kB / gzip 72.37 kB)
-- Playwright E2E 전 항목 통과, 콘솔 에러 0 (모바일 390×844)
+- 실계좌 연결 상태 라이브 검증 11항목 통과 — 배지(515860831)·XAUUSD→GOLD 자동 이행·실시간 스프레드 표시·캔들 이력 없음 안내
+- `tsc -b` 오류 0 · `vite build` 성공 (JS 218.36 kB / gzip 72.71 kB)
+- Playwright E2E 전 항목 통과(54), 콘솔 에러 0 (모바일 390×844)
 - APK: `docs/release/fx-scalp-bot-public-v1.0.3.apk`, `docs/release/fx-scalp-bot-personal-v1.0.3.apk`
 - 서명: `CN=FX Scalp, O=HW, C=KR`, SHA-256 `e252110c…553275a9` (v1.0.0~v1.0.2와 동일 인증서 → 덮어쓰기 설치 가능)
 

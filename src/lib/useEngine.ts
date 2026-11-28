@@ -31,6 +31,8 @@ export interface EngineState {
   signals: Partial<Record<SymbolKey, 'long' | 'short' | null>>;
   /** 종목별 실제 스프레드 (실계좌는 current-price, 가상 데모는 실측 기본값) */
   quotes: Partial<Record<SymbolKey, SpreadQuote>>;
+  /** 종목별 시세(캔들) 조회 실패 사유 — 화면에 그대로 보여 신호를 계산할 수 없음을 알린다 */
+  feedIssues: Partial<Record<SymbolKey, string>>;
   lastSync: number | null;
   busy: boolean;
 }
@@ -44,6 +46,7 @@ const initialState: EngineState = {
   indicators: {},
   signals: {},
   quotes: {},
+  feedIssues: {},
   lastSync: null,
   busy: false,
 };
@@ -100,6 +103,7 @@ export function useEngine(
   const lastMarginWarn = useRef<Partial<Record<SymbolKey, number>>>({});
   const accountIdRef = useRef<string>(settings.activeAccountId);
   const lastQuoteAt = useRef<Partial<Record<SymbolKey, number>>>({});
+  const lastCandleErr = useRef<Partial<Record<SymbolKey, number>>>({});
   const weekendLogged = useRef<string>('');
 
   const log = useCallback(
@@ -217,10 +221,17 @@ export function useEngine(
           candles: { ...prev.candles, [key]: candles },
           indicators: { ...prev.indicators, [key]: sig.ind },
           signals: { ...prev.signals, [key]: sig.side },
+          feedIssues: { ...prev.feedIssues, [key]: undefined },
         }));
         return sig;
       } catch (e) {
-        log('error', `${SYMBOLS[key].name} 시세 조회 실패 — ${errText(e)}`);
+        const msg = errText(e);
+        // 같은 실패를 매 주기로 쏟지 않는다(종목·5분에 한 번).
+        if (Date.now() - (lastCandleErr.current[key] ?? 0) > 300000) {
+          lastCandleErr.current[key] = Date.now();
+          log('error', `${SYMBOLS[key].name} 시세(캔들) 조회 실패 — ${msg}`);
+        }
+        setState((prev) => ({ ...prev, feedIssues: { ...prev.feedIssues, [key]: msg } }));
         return null;
       }
     },

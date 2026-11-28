@@ -40,7 +40,9 @@ export function resolveBrokerSymbols(settings: AppSettings, now = Date.now()): R
   const weekend = isWeekend(now);
   const out = {} as Record<SymbolKey, ResolvedSymbol>;
   for (const key of SYMBOL_KEYS) {
-    const base = (settings.symbolMap?.[key] || SYMBOLS[key].defaultSymbol).trim().toUpperCase();
+    const raw = (settings.symbolMap?.[key] || SYMBOLS[key].defaultSymbol).trim().toUpperCase();
+    // v1.0.2에서 저장된 XAUUSD·BTCUSD는 이 계좌에 없다 — 마이그레이션 전이라도 실제 심볼로 해석한다.
+    const base = (LEGACY_SYMBOL_NAMES[key] ?? []).includes(raw) || !raw ? SYMBOLS[key].defaultSymbol : raw;
     const alt = weekend ? weekendSymbolFor(key, settings) : '';
     out[key] = alt
       ? { symbol: alt, weekend: true, base }
