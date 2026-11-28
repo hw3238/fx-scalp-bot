@@ -1,5 +1,30 @@
 # 검증 기록
 
+## v1.0.4 — 실계좌 5분봉 이력 연결 (2026-11-28)
+
+| 항목 | 결과 |
+|---|---|
+| 캔들 이력 호스트 | `mt-market-data-client-api-v1.london.../historical-market-data/symbols/{symbol}/timeframes/5m/candles` → **HTTP 200** (BITCOIN·GOLD·GOLD365·EURUSD). 기존 `mt-client-api-v1.../historical-market-data/...` → **404** (v1.0.3 원인) |
+| 라이브 캔들 수신 | `npm run check:live-candles` — **15항목 통과**: BITCOIN 120봉(11-27 17:45Z ~ 11-28 03:40Z), GOLD 120봉(주말 휴장, 11-27 19:35Z 마감), GOLD365 120봉(11-22 18:40Z ~ 11-28 03:40Z), EURUSD 120봉, 전부 시간 오름차순·중복 없음·가격 유효 |
+| 진행 중 봉 병합 | 현재가 03:41:09Z 대비 BITCOIN·GOLD365 마지막 봉 03:40Z (5분 이내) — `current-candles/5m` 이 같은 timestamp 봉을 갱신 |
+| 엔진 단위 검증 | `npm run check:engine` — **95항목 전부 통과** (기존 85 + 캔들 병합 10) (같은 봉 덮어쓰기·새 봉 121봉·중복 제거·close 0 제거·빈 이력) |
+| 타입·번들 | `tsc -b` 오류 0 · `vite build` 성공 (JS 219.65 kB / gzip 73.16 kB) |
+| Playwright E2E | **54항목 통과**, 콘솔 에러 0 (모바일 390×844) — 조종석·리포트·설정·계좌 전환·자동매매 ON 즉시 진입·추가 다리 |
+| 실계좌 라이브 화면 | `node scripts/live-real-check.mjs` — **19항목 통과**: 배지 `실계좌 · 515860831`, GOLD→$0.45(주말 GOLD365)·BITCOIN $15.00·EURUSD 0.00007, 골드·비트코인·유로 **매수/매도 신호 계산 표시**, 캔들 실패 안내(feed-issue) 미표시, historical-market-data·current-candles **200**, 4xx/5xx **0건**, 캔들 실패 로그 0건 (`docs/screenshots/08-live-real-account.png`) |
+| FxPro 참고 백테스트 | FxPro 자체 5분봉 2,998봉 · 실측 스프레드 — GOLD **−86.1%**(164회·PF 0.62·MDD 92.1%), BITCOIN **−85.2%**(38회·PF 0.34·MDD 93.5%), GOLD365 **−83.7%**(158회·PF 0.18·MDD 90.2%) — 모두 자본 90% 소실로 중단 (`docs/backtest-report-fxpro-v1.0.4.md`) |
+| Android 네이티브 | `FxApi.candles()` 를 시세 전용 호스트 + `current-candles` 병합으로 교체 — 백그라운드 서비스도 같은 신호 계산 |
+| 안내 문구 | "캔들 이력은 404" 제한 문구 제거 · 실제 조회 실패 시에만 사유와 함께 표시 |
+| 공개 APK 토큰 | 없음 (번들 내 토큰 문자열 0건, python zipfile 검사) |
+| APK | `fx-scalp-bot-public-v1.0.4.apk` (3,258,095 bytes · sha256 `880622526343a87520f087f3fc3384b4cd17a049bdc249668749644b0bbfe13b`) · `versionCode 5` / `versionName 1.0.4`, 서명 `CN=FX Scalp` (v1.0.0~v1.0.3과 동일 인증서) |
+| 개인 APK | `/workspace/downloads/fx-scalp-bot.apk` — 토큰 프리셋 포함(번들 토큰 1건 · sha256 `298a72c032fc735bfa1ab6ebb92f6f23a623af5ef2b2dca2acd9681bd246afea` · 3,262,191 bytes), `versionCode 5` / `1.0.4` |
+| 웹 배포 | https://hw3238.github.io/fx-scalp-bot/ — `gh-pages` `e725266`, `index-CeEdbj1F.js`(219.65 kB) 서빙 · 배포 번들 토큰 0건 · 라이브 E2E 7항목 통과 |
+| 배포 가드 | `scripts/deploy-pages.sh` 가 `스캘프 FX 1.0.4` 문구·토큰 0건·BITCOIN 심볼을 검사 후 푸시 · 개인 빌드 종료 후 공개 dist 복원 확인 |
+| Release | https://github.com/hw3238/fx-scalp-bot/releases/tag/v1.0.4 — 공개 APK 첨부 |
+
+스크린샷: `docs/screenshots/08-live-real-account.png`(실계좌 신호 표시), `01-cockpit.png`, `05-live-cockpit.png`
+
+---
+
 ## v1.0.3 — FxPro 실계좌 실측 심볼·스프레드 반영 (2026-11-28)
 
 | 항목 | 결과 |
