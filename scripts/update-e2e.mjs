@@ -165,6 +165,20 @@ try {
   check('업데이트 확인 → 최신 버전 안내', (await page.getByTestId('update-result').innerText()).includes('최신 버전입니다'), await page.getByTestId('update-result').innerText());
 
   check('콘솔·페이지 에러 없음', errors.length === 0, errors.join(' | '));
+
+  // 공개 APK로 덮어쓰기 업데이트해도 저장된 토큰·설정이 유지되는지 (localStorage 병합 확인)
+  //  — 가짜 토큰으로 실계좌를 조회하므로 이후 401 응답은 정상이다.
+  await page.evaluate(() => {
+    const raw = window.localStorage.getItem('fxs.settings.v1');
+    const s = raw ? JSON.parse(raw) : {};
+    window.localStorage.setItem('fxs.settings.v1', JSON.stringify({ ...s, token: 'TEST-TOKEN-123', mode: 'live' }));
+  });
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.waitForSelector('[data-testid="equity"]');
+  await page.getByRole('button', { name: /^설정$/ }).last().evaluate((el) => el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window })));
+  await page.waitForSelector('#token');
+  check('업데이트 후에도 저장된 토큰 유지', (await page.locator('#token').inputValue()) === 'TEST-TOKEN-123', await page.locator('#token').inputValue());
+
   await context.close();
 } catch (e) {
   console.error('E2E 예외:', e.message);
