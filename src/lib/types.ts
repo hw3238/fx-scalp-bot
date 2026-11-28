@@ -1,5 +1,8 @@
 export type SymbolKey = 'XAUUSD' | 'BTCUSD' | 'EURUSD';
 
+/** 앱 버전 표기 (화면·설정·리포트 공통) */
+export const APP_VERSION = '1.0.6';
+
 export type ConnectionState = 'idle' | 'connecting' | 'online' | 'error' | 'unconfigured';
 
 export interface SymbolMeta {
@@ -91,6 +94,8 @@ export interface Position {
 
 export interface BasketLeg {
   id: string;
+  /** 주문에 실린 코멘트 — 어느 분봉 채널의 다리인지 표시한다(FXS 1m / FXS 5m) */
+  comment?: string;
   side: 'long' | 'short';
   volume: number;
   openPrice: number;
@@ -100,6 +105,12 @@ export interface BasketLeg {
 }
 
 export interface Basket {
+  /** `${symbol}:${tf}` — 1분봉·5분봉 포지션을 따로 관리하는 키 */
+  id: string;
+  /** 이 묶음이 어느 분봉 채널의 포지션인지 */
+  tf: '1m' | '5m';
+  /** 이 묶음을 연 기법 */
+  strategyId?: string;
   symbol: SymbolKey;
   brokerSymbol: string;
   side: 'long' | 'short';
@@ -121,6 +132,8 @@ export interface Basket {
   slUsd: number;
   /** 기법 익절선 (0 = 고정 익절 없음) */
   tpUsd: number;
+  /** 빠른 수익 확정선 (0 = 끔) — 이 수익에 닿으면 그 자리에서 전량 청산 */
+  quickUsd: number;
   /** 본전 손절이 켜지는 이익 */
   beUsd: number;
   /** 본전 손절이 켜졌는지 */
@@ -156,8 +169,10 @@ export interface HistoryEntry {
   exitPrice: number;
   pnl: number;
   reason: 'TP' | 'TRAIL' | 'MOMENTUM' | 'SL' | 'MANUAL' | 'TIME';
-  /** 이 청산이 어느 매매기법의 거래였는지 (v1.0.5 실시간 승률 집계용) */
+  /** 이 청산이 어느 매매기법의 거래였는지 (실시간 승률 집계용) */
   strategyId?: string;
+  /** 어느 분봉 채널의 거래였는지 (v1.0.6) */
+  tf?: '1m' | '5m';
   openedAt: number;
   closedAt: number;
 }
@@ -187,7 +202,7 @@ export interface AppSettings {
   useWeekendSymbol: boolean;
   pollSec: number;
   autoTrade: boolean;
-  /** 연속 추가 진입(물타기·피라미딩) 사용 여부 — v1.0.5 기본 꺼짐 */
+  /** 다수 포지션 연속 진입(물타기·피라미딩) — v1.0.6 기본 켜짐, 개수 제한 없음(마진 한도) */
   stacking: boolean;
 }
 
@@ -210,7 +225,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   useWeekendSymbol: true,
   pollSec: 3,
   autoTrade: false,
-  stacking: false,
+  stacking: true,
 };
 
 /** v1.0.2까지 쓰던 브로커 심볼명 — 이 계좌에는 존재하지 않는다(XAUUSD·BTCUSD 404). */

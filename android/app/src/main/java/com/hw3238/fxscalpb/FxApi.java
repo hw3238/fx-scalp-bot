@@ -137,12 +137,12 @@ public class FxApi {
         return out;
     }
 
-    public void open(String symbol, boolean buy, double volume) throws Exception {
+    public void open(String symbol, boolean buy, double volume, String comment) throws Exception {
         JSONObject body = new JSONObject();
         body.put("actionType", buy ? "ORDER_TYPE_BUY" : "ORDER_TYPE_SELL");
         body.put("symbol", symbol);
         body.put("volume", round2(volume));
-        body.put("comment", "FXS");
+        body.put("comment", comment == null || comment.isEmpty() ? "FXS" : comment);
         request("/users/current/accounts/" + accountId + "/trade", "POST", body.toString());
     }
 
@@ -151,6 +151,18 @@ public class FxApi {
         body.put("actionType", "POSITIONS_CLOSE_SYMBOL");
         body.put("symbol", symbol);
         request("/users/current/accounts/" + accountId + "/trade", "POST", body.toString());
+    }
+
+    /** 지정한 포지션만 청산한다 — 1분봉·5분봉 묶음을 따로 닫기 위해서다. */
+    public void closePositions(List<String> positionIds) throws Exception {
+        if (positionIds == null) return;
+        for (String id : positionIds) {
+            if (id == null || id.isEmpty()) continue;
+            JSONObject body = new JSONObject();
+            body.put("actionType", "POSITION_CLOSE_ID");
+            body.put("positionId", id);
+            request("/users/current/accounts/" + accountId + "/trade", "POST", body.toString());
+        }
     }
 
     public static double round2(double v) {

@@ -4,7 +4,7 @@ import { SYMBOLS, spreadFor } from '../lib/types';
 import type { useEngine } from '../lib/useEngine';
 import { spreadText } from '../lib/symbols';
 import { money, num, signedMoney, timeAgo, timeHM } from '../lib/format';
-import { STRATEGIES, STRATEGY_BY_ID, type StrategyId } from '../lib/strategies';
+import { POOLS, STRATEGY_BY_ID, TIMEFRAMES, type StrategyId, type Timeframe } from '../lib/strategies';
 
 interface Props {
   settings: AppSettings;
@@ -18,14 +18,23 @@ interface Props {
   notify: (text: string, error?: boolean) => void;
 }
 
+const tfLabel = (tf: Timeframe) => (tf === '1m' ? '1분봉' : '5분봉');
+
 export function Cockpit({ settings, engine, onToggleSymbol, onToggleAuto, onEmergency, onCloseBasket, onGoSettings, onOpenAccounts, notify }: Props) {
   const { state, pnl } = engine;
   const [confirming, setConfirming] = useState(false);
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const strat = STRATEGY_BY_ID[state.strategy];
-  const perf = state.strategyPerf;
-  const scoreOf = (id: StrategyId) => state.strategyScores.find((s) => s.id === id);
+  const [pickerOpen, setPickerOpen] = useState<Timeframe | null>(null);
+  const pickerRefs = useRef<Partial<Record<Timeframe, HTMLDivElement | null>>>({});
   const confirmTimer = useRef<number | null>(null);
+
+  /** 기법 목록을 열면 화면 가운데로 올려 하단 탭에 가리지 않게 한다. */
+  const openPicker = (tf: Timeframe) => {
+    const next = pickerOpen === tf ? null : tf;
+    setPickerOpen(next);
+    if (next) {
+      window.setTimeout(() => pickerRefs.current[next]?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 60);
+    }
+  };
 
   useEffect(() => () => {
     if (confirmTimer.current) window.clearTimeout(confirmTimer.current);
@@ -63,6 +72,8 @@ export function Cockpit({ settings, engine, onToggleSymbol, onToggleAuto, onEmer
 
   const autoOn = settings.autoTrade;
   const enabledCount = Object.values(settings.enabled).filter(Boolean).length;
+  const s1 = STRATEGY_BY_ID[state.channels['1m'].strategy];
+  const s5 = STRATEGY_BY_ID[state.channels['5m'].strategy];
 
   return (
     <>
@@ -81,9 +92,7 @@ export function Cockpit({ settings, engine, onToggleSymbol, onToggleAuto, onEmer
         <div className="card">
           <div className="card-title">
             <h2>총 자산</h2>
-            <span className="aside num">
-              {state.lastSync ? `${timeAgo(state.lastSync)} 동기화` : '동기화 대기'}
-            </span>
+            <span className="aside num">{state.lastSync ? `${timeAgo(state.lastSync)} 동기화` : '동기화 대기'}</span>
           </div>
           <div className="balance-value num" data-testid="equity">
             {account ? money(equity) : '—'}
@@ -128,8 +137,8 @@ export function Cockpit({ settings, engine, onToggleSymbol, onToggleAuto, onEmer
               <div className="state" data-testid="auto-state">{autoOn ? '자동매매 가동 중' : '자동매매 중지됨'}</div>
               <div className="desc">
                 {autoOn
-                  ? `${settings.pollSec}초마다 1분봉·5분봉을 확인하고, 5분봉 방향과 1분봉 트리거가 맞으면 ${strat.short} 기법으로 진입합니다. 익절선·손절선·추적 손절로 청산하고, 승률이 떨어지면 기법을 자동 교체합니다.`
-                  : `활성 종목 ${enabledCount}개 · ${strat.short} 기법 대기 중`}
+                  ? `${settings.pollSec}초마다 1분봉과 5분봉을 따로 읽습니다. 1분봉은 ${s1.short}, 5분봉은 ${s5.short} — 각 분봉에서 진입 자리가 나오면 서로 기다리지 않고 바로 들어가며, 수익이 나면 빠르게 여러 단을 쌓고 합산 수익이 목표에 닿는 즉시 일괄 청산합니다.`
+                  : `활성 종목 ${enabledCount}개 · 1분봉 ${s1.short} / 5분봉 ${s5.short} 대기 중`}
               </div>
             </div>
             <button
@@ -147,13 +156,7 @@ export function Cockpit({ settings, engine, onToggleSymbol, onToggleAuto, onEmer
               </svg>
             </button>
           </div>
-          <button
-            className="ghost-btn danger"
-            type="button"
-            onClick={handleEmergency}
-            disabled={state.busy || !account}
-            data-testid="emergency"
-          >
+          <button className="ghost-btn danger" type="button" onClick={handleEmergency} disabled={state.busy || !account} data-testid="emergency">
             {confirming ? '다시 눌러 전량 청산' : '전량 일괄 청산'}
           </button>
         </div>
@@ -161,97 +164,116 @@ export function Cockpit({ settings, engine, onToggleSymbol, onToggleAuto, onEmer
         <div className="card" data-testid="strategy-card">
           <div className="card-title">
             <h2>매매기법</h2>
-            <span className="aside">1분봉 진입 · 5분봉 방향</span>
+            <span className="aside">1분봉 · 5분봉 독립</span>
           </div>
-          <div className="strat-head">
-            <div className="strat-name">
-              <span className="badge">자동 교체</span>
-              <b data-testid="active-strategy">{strat.name}</b>
-              <span className="strat-tag">{strat.tagline}</span>
-            </div>
-            <button className="ghost-btn small" type="button" data-testid="strategy-picker" onClick={() => setPickerOpen((v) => !v)}>
-              {pickerOpen ? '닫기' : '기법 변경'}
-            </button>
-          </div>
-          <div className="metrics" style={{ marginTop: 4 }}>
-            <div className="metric">
-              <div className="k">최근 승률</div>
-              <div className={`v num ${perf.winRate >= 0.5 ? 'pos' : perf.trades > 0 ? 'neg' : ''}`} data-testid="strategy-winrate">
-                {perf.trades > 0 ? `${(perf.winRate * 100).toFixed(0)}%` : '—'}
-              </div>
-            </div>
-            <div className="metric">
-              <div className="k">손익비</div>
-              <div className="v num" data-testid="strategy-pf">{perf.trades > 0 ? perf.profitFactor.toFixed(2) : '—'}</div>
-            </div>
-            <div className="metric">
-              <div className="k">최근 거래</div>
-              <div className="v num">{perf.trades}건</div>
-            </div>
-          </div>
-          {pickerOpen && (
-            <div className="strat-picker" data-testid="strategy-list">
-              {STRATEGIES.map((s) => {
-                const sc = scoreOf(s.id);
-                return (
-                  <button
-                    key={s.id}
-                    type="button"
-                    className={`strat-option${s.id === state.strategy ? ' active' : ''}`}
-                    onClick={() => {
-                      engine.switchStrategy(s.id);
-                      setPickerOpen(false);
-                    }}
-                  >
-                    <b>{s.short}</b>
-                    <span className="num">
-                      {sc ? `승률 ${(sc.winRate * 100).toFixed(0)}% · PF ${sc.profitFactor.toFixed(2)} · ${sc.trades}회` : '점수 계산 중'}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-          <div className="rows" style={{ marginTop: 8 }}>
-            {(Object.keys(SYMBOLS) as SymbolKey[]).map((key) => {
-              const tf = state.tfSignals[key];
-              const note = state.waitNotes[key];
-              const live = state.baskets.some((b) => b.symbol === key);
-              return (
-                <div className="row" key={key}>
-                  <div className="glyph" style={{ color: SYMBOLS[key].accent }}>{SYMBOLS[key].glyph}</div>
-                  <div className="row-main">
-                    <b>{SYMBOLS[key].name}</b>
-                    <span className="num">
-                      1분봉 {tf?.m1 === 'long' ? '매수 신호' : tf?.m1 === 'short' ? '매도 신호' : '대기'} · 5분봉{' '}
-                      {tf?.m5 === 'up' ? '상승' : tf?.m5 === 'down' ? '하락' : '중립'}
-                    </span>
+          {TIMEFRAMES.map((tf) => {
+            const ch = state.channels[tf];
+            const def = STRATEGY_BY_ID[ch.strategy];
+            const perf = ch.perf;
+            const live = state.baskets.filter((b) => b.tf === tf);
+            return (
+              <div className="tf-block" key={tf} data-testid={`strategy-${tf}`}>
+                <div className="strat-head">
+                  <div className="strat-name">
+                    <span className={`chip ${tf === '1m' ? 'long' : 'short'}`} data-testid={`tf-badge-${tf}`}>{tfLabel(tf)}</span>
+                    <span className="badge">자동 교체</span>
+                    <b data-testid={`active-strategy-${tf}`}>{def.name}</b>
                   </div>
-                  <span className={`chip ${tf?.m1 === 'long' ? 'long' : tf?.m1 === 'short' ? 'short' : 'neutral'}`} data-testid={`tf-${key}`}>
-                    {live ? '보유' : tf?.m1 ? (tf.m1 === 'long' ? '매수' : '매도') : note ?? '대기'}
-                  </span>
+                  <button
+                    className="ghost-btn small"
+                    type="button"
+                    data-testid={`strategy-picker-${tf}`}
+                    onClick={() => openPicker(tf)}
+                  >
+                    {pickerOpen === tf ? '닫기' : '기법 변경'}
+                  </button>
                 </div>
-              );
-            })}
-          </div>
-          {state.switches.length > 0 && (
+                <div className="strat-tag">{def.tagline}</div>
+                <div className="metrics" style={{ marginTop: 6 }}>
+                  <div className="metric">
+                    <div className="k">최근 승률</div>
+                    <div className={`v num ${perf.winRate >= 0.5 ? 'pos' : perf.trades > 0 ? 'neg' : ''}`} data-testid={`strategy-winrate-${tf}`}>
+                      {perf.trades > 0 ? `${(perf.winRate * 100).toFixed(0)}%` : '—'}
+                    </div>
+                  </div>
+                  <div className="metric">
+                    <div className="k">손익비</div>
+                    <div className="v num" data-testid={`strategy-pf-${tf}`}>{perf.trades > 0 ? perf.profitFactor.toFixed(2) : '—'}</div>
+                  </div>
+                  <div className="metric">
+                    <div className="k">최근 거래</div>
+                    <div className="v num">{perf.trades}건</div>
+                  </div>
+                </div>
+                <div className="rows" style={{ marginTop: 6 }}>
+                  {(Object.keys(SYMBOLS) as SymbolKey[]).map((key) => {
+                    const sig = ch.signals[key];
+                    const note = ch.waitNotes[key];
+                    const holding = live.some((b) => b.symbol === key);
+                    return (
+                      <div className="row compact" key={key}>
+                        <div className="glyph" style={{ color: SYMBOLS[key].accent }}>{SYMBOLS[key].glyph}</div>
+                        <div className="row-main">
+                          <b>{SYMBOLS[key].name}</b>
+                          <span className="num">{holding ? '보유 중' : note ?? '대기'}</span>
+                        </div>
+                        <span className={`chip ${sig === 'long' ? 'long' : sig === 'short' ? 'short' : 'neutral'}`} data-testid={`sig-${tf}-${key}`}>
+                          {holding ? `${live.filter((b) => b.symbol === key)[0]?.legs.length ?? 1}단` : sig ? (sig === 'long' ? '매수 자리' : '매도 자리') : '대기'}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+                {pickerOpen === tf && (
+                  <div className="strat-picker" data-testid={`strategy-list-${tf}`} ref={(el) => { pickerRefs.current[tf] = el; }}>
+                    {POOLS[tf].map((opt) => {
+                      const sc = ch.scores.find((s) => s.id === opt.id);
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          className={`strat-option${opt.id === ch.strategy ? ' active' : ''}`}
+                          onClick={() => {
+                            engine.switchStrategy(tf, opt.id as StrategyId);
+                            setPickerOpen(null);
+                          }}
+                        >
+                          <b>{opt.short}</b>
+                          <span className="num">
+                            {sc ? `승률 ${(sc.winRate * 100).toFixed(0)}% · PF ${sc.profitFactor.toFixed(2)} · ${sc.trades}회` : '점수 계산 중'}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+          {state.channels['1m'].switches.length + state.channels['5m'].switches.length > 0 && (
             <div className="switch-log" data-testid="switch-log">
               <div className="switch-title">최근 자동 교체</div>
-              {state.switches.slice(0, 2).map((sw) => (
-                <div className="switch-row" key={`${sw.at}-${sw.to}`}>
-                  <span className="num">{timeHM(sw.at)}</span>
-                  <span>
-                    {STRATEGY_BY_ID[sw.from].short} → <b>{STRATEGY_BY_ID[sw.to].short}</b>
-                  </span>
-                  <span className="switch-why">{sw.reason}</span>
-                </div>
-              ))}
+              {[...state.channels['1m'].switches, ...state.channels['5m'].switches]
+                .sort((a, b) => b.at - a.at)
+                .slice(0, 3)
+                .map((sw) => (
+                  <div className="switch-row" key={`${sw.at}-${sw.tf}-${sw.to}`}>
+                    <span className={`chip ${sw.tf === '1m' ? 'long' : 'short'}`}>{tfLabel(sw.tf)}</span>
+                    <span className="num">{timeHM(sw.at)}</span>
+                    <span>
+                      {STRATEGY_BY_ID[sw.from].short} → <b>{STRATEGY_BY_ID[sw.to].short}</b>
+                    </span>
+                    <span className="switch-why">{sw.reason}</span>
+                  </div>
+                ))}
             </div>
           )}
           <div className="inline-note" style={{ marginTop: 8 }}>
             <span>
-              5분봉으로 방향을 정하고 1분봉 트리거가 맞을 때만 들어갑니다. 최근 8건 승률이 50% 아래로 떨어지거나
-              3연패·손익비 급락이면, 지금 캔들로 다시 돌린 점수가 가장 높은 기법으로 즉시 바꿉니다(교체 후 10분 쿨다운).
+              1분봉 채널과 5분봉 채널은 서로의 방향을 보지 않습니다. 각 분봉에서 그 분봉 전용 기법의 진입 자리가 나오면 바로
+              진입하고, 가격이 간격만큼 움직일 때마다 다리를 쌓습니다(개수 제한 없음 · 가용 마진 한도). 합산 수익이 빠른 목표나
+              추적선에 닿으면 전량 청산하며, 최근 8건 승률 50% 미만·3연패·손익비 0.85 미만이면 같은 분봉 풀에서 점수가 가장 높은
+              기법으로 즉시 바꿉니다(교체 후 10분 쿨다운).
             </span>
           </div>
         </div>
@@ -259,36 +281,42 @@ export function Cockpit({ settings, engine, onToggleSymbol, onToggleAuto, onEmer
         <div className="card">
           <div className="card-title">
             <h2>종목</h2>
-            <span className="aside">1분봉 진입 · 기법별 익절/손절 · 실측 스프레드</span>
+            <span className="aside">1분봉 · 5분봉 · 실측 스프레드</span>
           </div>
           <div className="rows">
             {(Object.keys(SYMBOLS) as SymbolKey[]).map((key) => {
               const meta = SYMBOLS[key];
               const active = settings.enabled[key];
-              const basket = state.baskets.find((b) => b.symbol === key);
+              const basket = state.baskets.filter((b) => b.symbol === key);
               const lot = engine.baseLots[key];
               const symbol = engine.resolved?.[key]?.symbol ?? settings.symbolMap[key] ?? meta.defaultSymbol;
               const weekend = Boolean(engine.resolved?.[key]?.weekend);
               const quote = state.quotes[key];
               const spread = quote?.spread ?? spreadFor(key, symbol);
+              const sig = state.tfSignals[key];
               return (
-                <div className="row" key={key}>
+                <div className="row sym" key={key}>
                   <div className="glyph" style={{ color: meta.accent }}>{meta.glyph}</div>
                   <div className="row-main">
                     <b>{meta.name}</b>
                     <span className="num">
                       {symbol}
                       <span data-testid={`spread-${key}`}> · 스프레드 {spreadText(key, spread)}</span>
-                      {lot ? ` · 자동 ${num(lot, 2)}랏` : ''}
-                      {basket ? ` · ${basket.legs.length}단 · ${signedMoney(basket.pnl)}` : ' · 대기'}
                     </span>
+                    <span className="num">
+                      {lot ? `자동 ${num(lot, 2)}랏` : '랏 계산 대기'}
+                      {basket.length > 0 ? ` · ${basket.map((b) => `${b.tf} ${b.legs.length}단`).join(' / ')} · ${signedMoney(basket.reduce((a, b) => a + b.pnl, 0))}` : ' · 포지션 없음'}
+                    </span>
+                    <div className="sym-chips">
+                      <span className={`chip ${sig?.['1m'] === 'long' ? 'long' : sig?.['1m'] === 'short' ? 'short' : 'neutral'}`} data-testid={`signal-${key}`}>
+                        1m {sig?.['1m'] ? (sig['1m'] === 'long' ? '매수' : '매도') : '대기'}
+                      </span>
+                      <span className={`chip ${sig?.['5m'] === 'long' ? 'long' : sig?.['5m'] === 'short' ? 'short' : 'neutral'}`} data-testid={`signal5-${key}`}>
+                        5m {sig?.['5m'] ? (sig['5m'] === 'long' ? '매수' : '매도') : '대기'}
+                      </span>
+                      {weekend && <span className="chip neutral">주말</span>}
+                    </div>
                   </div>
-                  {state.signals[key] && (
-                    <span className={`chip ${state.signals[key]}`} data-testid={`signal-${key}`}>
-                      {state.signals[key] === 'long' ? '매수 신호' : '매도 신호'}
-                    </span>
-                  )}
-                  {weekend && <span className="chip neutral">주말</span>}
                   <button
                     className="switch"
                     role="switch"
@@ -309,17 +337,16 @@ export function Cockpit({ settings, engine, onToggleSymbol, onToggleAuto, onEmer
             if (issueKeys.length === 0) return null;
             return (
               <div className="status-box err" style={{ marginTop: 12 }} data-testid="feed-issue">
-                {issueKeys.map((k) => SYMBOLS[k].name).join('·')} 5분봉 조회가 막혀 진입 신호를 계산하지 못했습니다.
-                잠시 후 자동으로 다시 시도합니다. ({issueKeys.map((k) => state.feedIssues[k]).filter(Boolean)[0] ?? '—'})
-                가격·스프레드 표시는 정상입니다.
+                {issueKeys.map((k) => SYMBOLS[k].name).join('·')} 시세 조회가 막혀 진입 신호를 계산하지 못했습니다. 잠시 후 자동으로
+                다시 시도합니다. ({issueKeys.map((k) => state.feedIssues[k]).filter(Boolean)[0] ?? '—'}) 가격·스프레드 표시는 정상입니다.
               </div>
             );
           })()}
           <div className="inline-note" style={{ marginTop: 4 }}>
             <span>
-              실계좌(515860831)에는 XAUUSD·BTCUSD가 없어 골드는 GOLD, 비트코인은 BITCOIN으로 주문합니다.
-              골드는 주말에 GOLD가 휴장이라 GOLD365(스프레드 $0.45)로 자동 전환합니다.
-              스프레드는 실계좌 current-price의 ask−bid를 그대로 읽고, 가상 데모 체결에도 같은 값을 씁니다.
+              실계좌(515860831)에는 XAUUSD·BTCUSD가 없어 골드는 GOLD, 비트코인은 BITCOIN으로 주문합니다. 골드는 주말에 GOLD가
+              휴장이라 GOLD365(스프레드 $0.45)로 자동 전환합니다. 스프레드는 실계좌 current-price의 ask−bid를 그대로 읽고, 가상
+              데모 체결에도 같은 값을 씁니다.
             </span>
           </div>
         </div>
@@ -327,7 +354,7 @@ export function Cockpit({ settings, engine, onToggleSymbol, onToggleAuto, onEmer
         <div className="card">
           <div className="card-title">
             <h2>진행 중 포지션</h2>
-            <span className="aside num">{state.baskets.length}개</span>
+            <span className="aside num">{state.baskets.length}묶음</span>
           </div>
 
           {state.baskets.length === 0 ? (
@@ -335,8 +362,8 @@ export function Cockpit({ settings, engine, onToggleSymbol, onToggleAuto, onEmer
               <b>진행 중인 포지션이 없습니다</b>
               <span>
                 {autoOn
-                  ? '포지션이 비어 있으니 활성 기법의 1분봉 트리거를 기다립니다. 5분봉 방향과 맞는 신호가 나오면 진입합니다.'
-                  : '자동매매를 켜면 활성 기법의 5분봉 방향 + 1분봉 트리거가 맞을 때만 진입합니다. 변동성이 스프레드의 5배보다 작으면 건너뜁니다.'}
+                  ? '1분봉·5분봉 각각의 기법이 진입 자리를 기다립니다. 어느 한쪽에서 자리가 나오면 그 분봉만 보고 바로 들어갑니다.'
+                  : '자동매매를 켜면 1분봉·5분봉이 각자 자기 기법으로 진입하고, 수익이 나면 여러 단을 빠르게 쌓아 합산 수익이 목표에 닿는 즉시 청산합니다.'}
               </span>
             </div>
           ) : (
@@ -345,12 +372,13 @@ export function Cockpit({ settings, engine, onToggleSymbol, onToggleAuto, onEmer
               const progress = Math.min(100, Math.max(0, basket.progress));
               const remain = Math.max(0, basket.armUsd - basket.pnl);
               return (
-                <div className="basket" key={basket.symbol} data-testid={`basket-${basket.symbol}`}>
+                <div className="basket" key={basket.id} data-testid={`basket-${basket.id}`}>
                   <div className="basket-head">
                     <b>{meta.name}</b>
+                    <span className={`chip ${basket.tf === '1m' ? 'long' : 'short'}`} data-testid={`basket-tf-${basket.id}`}>{tfLabel(basket.tf)}</span>
                     <span className={`chip ${basket.side}`}>{basket.side === 'long' ? '매수' : '매도'}</span>
                     <span className="chip neutral num">{basket.legs.length}단</span>
-                    {basket.armed && <span className="chip neutral" data-testid={`armed-${basket.symbol}`}>추적 중</span>}
+                    {basket.armed && <span className="chip neutral" data-testid={`armed-${basket.id}`}>추적 중</span>}
                     <span className={`basket-pnl num ${basket.pnl >= 0 ? 'pos' : 'neg'}`}>{signedMoney(basket.pnl)}</span>
                   </div>
                   <div className="basket-grid">
@@ -363,8 +391,8 @@ export function Cockpit({ settings, engine, onToggleSymbol, onToggleAuto, onEmer
                       <div className="v num">{num(basket.totalVolume, 2)}</div>
                     </div>
                     <div>
-                      <div className="k">트레일링가</div>
-                      <div className="v num">{basket.armed ? num(basket.trailPrice, meta.digits) : '—'}</div>
+                      <div className="k">빠른 확정선</div>
+                      <div className="v num">{basket.quickUsd > 0 ? money(basket.quickUsd, 0) : '—'}</div>
                     </div>
                   </div>
                   <div className="bar">
@@ -381,7 +409,7 @@ export function Cockpit({ settings, engine, onToggleSymbol, onToggleAuto, onEmer
                       onClick={() => onCloseBasket(basket)}
                       style={{ background: 'none', border: 'none', color: 'var(--muted)', fontSize: 10.5, padding: 0 }}
                     >
-                      이 종목만 청산
+                      이 묶음만 청산
                     </button>
                     <span className="num">{timeHM(Date.parse(basket.legs[0]?.time ?? '') || Date.now())} 진입</span>
                   </div>
@@ -393,8 +421,8 @@ export function Cockpit({ settings, engine, onToggleSymbol, onToggleAuto, onEmer
 
         <div className="inline-note">
           <span>
-            기법이 5분봉으로 방향을 정하고 1분봉 신호로 진입합니다. 익절선(3.2 ATR)·손절선(1.8 ATR)·본전 손절·
-            추적 손절로 청산하며, 한 종목에 포지션은 하나입니다. 연속 추가 진입(물타기)은 설정에서 켤 수 있습니다.
+            한 종목에 1분봉 묶음과 5분봉 묶음이 동시에 열릴 수 있습니다. 청산은 묶음 단위로 하며, 각 묶음은 그 분봉의 ATR로
+            익절·손절·추적 폭을 계산합니다. 다수 포지션 연속 진입은 기본 켜짐이고 개수 상한은 없습니다(가용 마진 한도).
           </span>
         </div>
       </div>

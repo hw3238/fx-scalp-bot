@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * 실계좌 라이브 검증 (v1.0.5) — FxPro-MT5(515860831)
+ * 실계좌 라이브 검증 (v1.0.6) — FxPro-MT5(515860831)
  * 토큰은 .env.local 에서 읽어 localStorage 에만 넣고, 화면 상태로 결과를 확인한다.
- * v1.0.5 핵심: 1분봉 + 5분봉을 함께 받아 기법 신호가 계산되고, 매매기법 카드가 실시간 승률·교체 이력을 보여 주는지.
+ * v1.0.6 핵심: 1분봉·5분봉 채널이 각자 신호를 계산하고, 매매기법 카드가 두 채널의 활성 기법·실시간 승률을 따로 보여 주는지.
  *
  * 실행: node scripts/live-real-check.mjs  (npm run build 후)
  */
@@ -93,20 +93,24 @@ try {
   // v1.0.4 핵심 — 5분봉 이력이 와서 신호가 계산되고, 404 안내가 사라졌는지
   check('캔들 실패 안내 없음(feed-issue 미표시)', (await page.getByTestId('feed-issue').count()) === 0 || !(await page.getByTestId('feed-issue').isVisible()), '');
   for (const [key, name] of [['XAUUSD', '골드'], ['BTCUSD', '비트코인'], ['EURUSD', '유로']]) {
-    const el = page.getByTestId(`tf-${key}`);
-    const visible = (await el.count()) > 0 && (await el.isVisible());
-    const text = visible ? await el.innerText() : '';
-    const rowText = await page.locator(`[data-testid="strategy-card"]`).innerText();
-    check(`${name} 1분봉·5분봉 상태 표시`, visible && text.length > 0 && rowText.includes(name), text || '칩 없음');
+    const el1 = page.getByTestId(`signal-${key}`);
+    const el5 = page.getByTestId(`signal5-${key}`);
+    const visible = (await el1.count()) > 0 && (await el1.isVisible()) && (await el5.count()) > 0 && (await el5.isVisible());
+    const text = visible ? `${await el1.innerText()} / ${await el5.innerText()}` : '';
+    check(`${name} 1분봉·5분봉 신호 칩`, visible && text.includes('1m') && text.includes('5m'), text || '칩 없음');
   }
 
-  // v1.0.5 — 매매기법 카드
+  // v1.0.6 — 두 채널 독립 카드
   check('매매기법 카드 표시', await page.getByTestId('strategy-card').isVisible());
+  check('1분봉 기법 블록', await page.getByTestId('strategy-1m').isVisible());
+  check('5분봉 기법 블록', await page.getByTestId('strategy-5m').isVisible());
+  const name1 = await page.getByTestId('active-strategy-1m').innerText();
+  const name5 = await page.getByTestId('active-strategy-5m').innerText();
+  check('1분봉 활성 기법 이름', name1.length > 2, name1);
+  check('5분봉 활성 기법 이름', name5.length > 2, name5);
+  check('채널별 실시간 승률 자리', (await page.getByTestId('strategy-winrate-1m').isVisible()) && (await page.getByTestId('strategy-winrate-5m').isVisible()), '');
   const stratText = await page.getByTestId('strategy-card').innerText();
-  const activeName = await page.getByTestId('active-strategy').innerText();
-  check('활성 기법 이름', activeName.length > 2, activeName);
-  check('1분봉 진입 / 5분봉 방향 문구', stratText.includes('1분봉') && stratText.includes('5분봉'), '');
-  check('실시간 승률·손익비 자리', (await page.getByTestId('strategy-winrate').isVisible()) && (await page.getByTestId('strategy-pf').isVisible()), '');
+  check('독립 실행·다수 진입 안내', stratText.includes('서로의 방향을 보지 않습니다') && stratText.includes('다리를 쌓'), '');
   check('자동 교체 조건 안내', stratText.includes('3연패') || stratText.includes('50%'), '');
 
   const candle200 = candleCalls.filter((c) => c.startsWith('200 '));
@@ -125,7 +129,7 @@ try {
   check('설정: 실계좌 실시간 스프레드', setGold.includes('실계좌 실시간') || setGold.includes('실측 기본값'), setGold);
   const body = await page.locator('.app').innerText();
   check('설정: 없는 심볼 경고 없음(마이그레이션 후)', !body.includes('실계좌에 없는 심볼'), '');
-  check('설정: v1.0.5 표기', body.includes('1.0.5'), '');
+  check('설정: v1.0.6 표기', body.includes('1.0.6'), '');
 
   // 로그에 캔들 조회 실패가 없어야 한다.
   const logs = await page.locator('.log').allInnerTexts().catch(() => []);

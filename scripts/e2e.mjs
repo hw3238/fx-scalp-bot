@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * Playwright E2E + 스크린샷 (v1.0.5)
+ * Playwright E2E + 스크린샷 (v1.0.6)
  * - vite preview 서버를 띄우고 모바일 뷰포트(iPhone 14 Pro)로 3개 화면 검증
- * - 콘솔 에러/페이지 에러 0건, 가상 데모에서 매매기법 카드·1분/5분봉 신호·자동 교체 UI 확인
+ * - 콘솔 에러/페이지 에러 0건, 가상 데모에서 1분봉·5분봉 독립 카드·기법 변경·리포트 확인
  */
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -30,6 +30,8 @@ async function waitForServer(url, tries = 60) {
 }
 
 const fails = [];
+/** 이 환경의 headless 클릭이 잦은 재렌더로 멈추는 경우가 있어, 같은 사용자 동작을 DOM 클릭 이벤트로 보낸다. */
+const tap = (loc) => loc.evaluate((el) => el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window })));
 const check = (name, cond, detail = '') => {
   if (cond) console.log(`✓ ${name}`);
   else {
@@ -58,7 +60,7 @@ try {
 
   await page.goto(`${BASE}/?demo=1`, { waitUntil: 'networkidle' });
   await page.waitForSelector('[data-testid="equity"]');
-  await page.waitForSelector('[data-testid="basket-XAUUSD"]', { timeout: 20000 });
+  await page.waitForSelector('[data-testid="basket-XAUUSD:1m"]', { timeout: 20000 });
   await wait(1200);
 
   check('계좌 배지', (await page.getByTestId('account-pill').innerText()).includes('가상 데모'), '');
@@ -69,54 +71,93 @@ try {
   check('합산 손익 표시', /[+-]\$/.test(pnl), pnl);
   check('자동매매 상태 문구', (await page.getByTestId('auto-state').innerText()).includes('중지'), '');
   check('포지션 3건', (await page.locator('.metric').nth(2).innerText()).includes('3건'), '');
-  check('골드 묶음 표시', await page.getByTestId('basket-XAUUSD').isVisible());
-  check('비트코인 묶음 표시', await page.getByTestId('basket-BTCUSD').isVisible());
-  const basketText = await page.getByTestId('basket-XAUUSD').innerText();
+  check('골드 1분봉 묶음 표시', await page.getByTestId('basket-XAUUSD:1m').isVisible());
+  check('비트코인 5분봉 묶음 표시', await page.getByTestId('basket-BTCUSD:5m').isVisible());
+  const basketText = await page.getByTestId('basket-XAUUSD:1m').innerText();
   check('가동선·청산 조건 표시', basketText.includes('가동선') || basketText.includes('최고'), basketText);
+  check('1분봉 배지 표시', (await page.getByTestId('basket-tf-XAUUSD:1m').innerText()).includes('1분봉'), '');
+  check('5분봉 배지 표시', (await page.getByTestId('basket-tf-BTCUSD:5m').innerText()).includes('5분봉'), '');
   const cockpitAll = await page.locator('.app').innerText();
   check('실계좌 심볼명 표시(GOLD·BITCOIN)', cockpitAll.includes('GOLD') && cockpitAll.includes('BITCOIN'), '');
   const goldSpread = await page.getByTestId('spread-XAUUSD').innerText();
   check('골드 스프레드 표시', goldSpread.includes('스프레드') && /\$0\.(34|45)/.test(goldSpread), goldSpread);
   const btcSpread = await page.getByTestId('spread-BTCUSD').innerText();
   check('비트코인 스프레드 $15.00 표시', btcSpread.includes('$15.00'), btcSpread);
+  check('종목 1분봉 신호 칩', (await page.getByTestId('signal-XAUUSD').innerText()).startsWith('1m'), '');
+  check('종목 5분봉 신호 칩', (await page.getByTestId('signal5-XAUUSD').innerText()).startsWith('5m'), '');
 
-  // 매매기법 카드 (v1.0.5)
+  // 매매기법 카드 — 1분봉 · 5분봉 독립 (v1.0.6)
   check('매매기법 카드', await page.getByTestId('strategy-card').isVisible());
+  check('1분봉 기법 블록', await page.getByTestId('strategy-1m').isVisible());
+  check('5분봉 기법 블록', await page.getByTestId('strategy-5m').isVisible());
+  const s1 = await page.getByTestId('active-strategy-1m').innerText();
+  const s5 = await page.getByTestId('active-strategy-5m').innerText();
+  check('1분봉 활성 기법 이름', s1.length > 2, s1);
+  check('5분봉 활성 기법 이름', s5.length > 2 && s5 !== s1, `${s1} / ${s5}`);
+  check('1분봉 배지', (await page.getByTestId('tf-badge-1m').innerText()).includes('1분봉'), '');
+  check('5분봉 배지', (await page.getByTestId('tf-badge-5m').innerText()).includes('5분봉'), '');
+  check('1분봉 실시간 승률 자리', await page.getByTestId('strategy-winrate-1m').isVisible());
+  check('5분봉 실시간 승률 자리', await page.getByTestId('strategy-winrate-5m').isVisible());
+  check('1분봉 종목별 신호', await page.getByTestId('sig-1m-XAUUSD').isVisible());
+  check('5분봉 종목별 신호', await page.getByTestId('sig-5m-XAUUSD').isVisible());
   const stratCard = await page.getByTestId('strategy-card').innerText();
-  const activeName = await page.getByTestId('active-strategy').innerText();
-  check('활성 기법 이름 표시', activeName.length > 2, activeName);
-  check('1분봉 신호 상태 표시', stratCard.includes('1분봉'), stratCard.slice(0, 80));
-  check('5분봉 방향 표시', stratCard.includes('5분봉'), '');
-  check('실시간 승률 자리', await page.getByTestId('strategy-winrate').isVisible());
-  check('손익비 자리', await page.getByTestId('strategy-pf').isVisible());
-  check('자동 교체 안내', stratCard.includes('자동 교체') || stratCard.includes('교체'), '');
-  check('1분봉·5분봉 안내', cockpitAll.includes('5분봉으로 방향') || cockpitAll.includes('1분봉 진입'), '');
+  check('독립 실행 안내', stratCard.includes('서로의 방향을 보지 않습니다') || stratCard.includes('독립'), '');
+  check('다수 진입 안내', stratCard.includes('다리를 쌓') || stratCard.includes('개수 제한 없음'), '');
+  check('자동 교체 안내', stratCard.includes('자동 교체'), '');
 
-  // 기법 변경 (수동 교체)
-  await page.getByTestId('strategy-picker').click();
+  // 1분봉 기법 변경
+  const prev1 = await page.getByTestId('active-strategy-1m').innerText();
+  await page.getByTestId('strategy-picker-1m').click();
+  await wait(400);
+  const options1 = page.locator('[data-testid="strategy-list-1m"] .strat-option');
+  check('1분봉 기법 목록 5종', (await options1.count()) === 5, String(await options1.count()));
+  const first1 = await options1.nth(0).locator('b').innerText();
+  await options1.nth(0).evaluate((el) => el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window })));
+  await wait(900);
+  const afterName1 = await page.getByTestId('active-strategy-1m').innerText();
+  check('1분봉 기법 수동 변경 반영', afterName1 !== prev1, `${prev1} → ${afterName1}`);
+  await page.getByTestId('strategy-picker-1m').click();
   await wait(300);
-  const options = page.locator('.strat-option');
-  check('기법 목록 5종', (await options.count()) === 5, String(await options.count()));
-  const firstName = await options.nth(0).locator('b').innerText();
-  await options.nth(0).click();
-  await wait(700);
-  const activeAfter = await page.getByTestId('active-strategy').innerText();
-  check('기법 수동 변경 반영', activeAfter.includes(firstName), `${firstName} / ${activeAfter}`);
+  const activeOpt1 = await page.locator('[data-testid="strategy-list-1m"] .strat-option.active b').innerText();
+  check('1분봉 선택 표시가 고른 기법', activeOpt1 === first1, `${first1} / ${activeOpt1}`);
+  await page.getByTestId('strategy-picker-1m').click();
+  await wait(200);
+  const s5After = await page.getByTestId('active-strategy-5m').innerText();
+  check('1분봉 변경이 5분봉을 바꾸지 않음', s5After === s5, `${s5} → ${s5After}`);
+
+  // 5분봉 기법 변경
+  const prev5 = await page.getByTestId('active-strategy-5m').innerText();
+  await page.getByTestId('strategy-picker-5m').click();
+  await wait(400);
+  const options5 = page.locator('[data-testid="strategy-list-5m"] .strat-option');
+  check('5분봉 기법 목록 5종', (await options5.count()) === 5, String(await options5.count()));
+  const first5 = await options5.nth(1).locator('b').innerText();
+  await options5.nth(1).evaluate((el) => el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window })));
+  await wait(900);
+  const afterName5 = await page.getByTestId('active-strategy-5m').innerText();
+  check('5분봉 기법 수동 변경 반영', afterName5 !== prev5, `${prev5} → ${afterName5}`);
+  await page.getByTestId('strategy-picker-5m').click();
+  await wait(300);
+  const activeOpt5 = await page.locator('[data-testid="strategy-list-5m"] .strat-option.active b').innerText();
+  check('5분봉 선택 표시가 고른 기법', activeOpt5 === first5, `${first5} / ${activeOpt5}`);
+  await page.getByTestId('strategy-picker-5m').click();
+  await wait(250);
   check('교체 이력 표시', await page.getByTestId('switch-log').isVisible());
   const switchText = await page.getByTestId('switch-log').innerText();
-  check('교체 이력에 사유', switchText.includes('사용자 선택'), switchText.slice(0, 120));
+  check('교체 이력에 채널·사유', switchText.includes('사용자 선택') && (switchText.includes('1분봉') || switchText.includes('5분봉')), switchText.slice(0, 140));
   await page.screenshot({ path: path.join(SHOTS, '01-cockpit.png') });
   await page.screenshot({ path: path.join(SHOTS, '01-cockpit-full.png'), fullPage: true });
 
   // 교체 이력 유지 (새로고침)
   await page.reload({ waitUntil: 'networkidle' });
   await page.waitForSelector('[data-testid="strategy-card"]');
-  await wait(600);
-  check('교체 이력 새로고침 후 유지', (await page.getByTestId('active-strategy').innerText()).includes(firstName), '');
+  await wait(700);
+  check('1분봉 이력 새로고침 후 유지', (await page.getByTestId('active-strategy-1m').innerText()) === afterName1, '');
+  check('5분봉 이력 새로고침 후 유지', (await page.getByTestId('active-strategy-5m').innerText()) === afterName5, '');
 
   // 자동매매 토글
   await page.getByTestId('auto-power').click();
-  await wait(1200);
+  await wait(1500);
   check('자동매매 켜짐', (await page.getByTestId('auto-state').innerText()).includes('가동'), '');
   await page.screenshot({ path: path.join(SHOTS, '06-autotrade-demo.png') });
   await page.getByTestId('auto-power').click();
@@ -126,65 +167,67 @@ try {
   // 종목 토글
   const toggle = page.getByTestId('toggle-EURUSD');
   const before = await toggle.getAttribute('aria-checked');
-  await toggle.click();
+  await tap(toggle);
   await wait(250);
   const after = await toggle.getAttribute('aria-checked');
   check('종목 토글 동작', before !== after, `${before} -> ${after}`);
-  await toggle.click();
+  await tap(toggle);
 
   // 전량 청산 (2단계 확인)
-  await page.getByTestId('emergency').click();
+  await tap(page.getByTestId('emergency'));
   await wait(200);
   check('청산 2단계 확인', (await page.getByTestId('emergency').innerText()).includes('다시'), '');
-  await page.getByTestId('emergency').click();
+  await tap(page.getByTestId('emergency'));
   await wait(900);
   check('청산 후 토스트', await page.locator('.toast').isVisible());
 
   // 계좌 전환 시트
-  await page.getByTestId('account-pill').click();
+  await tap(page.getByTestId('account-pill'));
   await wait(300);
   check('계좌 시트 열림', await page.getByTestId('account-sheet').isVisible());
   await page.screenshot({ path: path.join(SHOTS, '04-accounts.png') });
   check('실계좌 항목', await page.getByTestId('account-real').isVisible());
   check('가상 데모 항목', await page.getByTestId('account-virtual').isVisible());
-  await page.getByTestId('account-real').click();
+  await tap(page.getByTestId('account-real'));
   await wait(500);
   check('실계좌 전환', (await page.getByTestId('account-pill').innerText()).includes('실계좌'), '');
-  await page.getByTestId('account-pill').click();
+  await tap(page.getByTestId('account-pill'));
   await wait(300);
-  await page.getByTestId('account-virtual').click();
-  await wait(600);
+  await tap(page.getByTestId('account-virtual'));
+  await wait(700);
   check('가상 데모 복귀', (await page.getByTestId('account-pill').innerText()).includes('가상 데모'), '');
 
   // 2) 전략 리포트
-  await page.getByRole('button', { name: /전략 리포트/ }).click();
-  await wait(700);
+  await tap(page.getByRole('button', { name: /전략 리포트/ }));
+  await wait(800);
   const reportText = await page.locator('.app').innerText();
   check('리포트 승률 표기', reportText.includes('승률'), '');
-  check('v1.0.5 기법 풀 카드', await page.getByTestId('v105-pool').isVisible());
-  const poolText = await page.getByTestId('v105-pool').innerText();
-  check('풀에 5기법 순위', (poolText.match(/승률/g) ?? []).length >= 5, poolText.slice(0, 120));
-  check('풀에 실측 스프레드 안내', poolText.includes('$15.00') || poolText.includes('스프레드'), '');
-  check('구간외 검증 카드', await page.getByTestId('v105-oos').isVisible());
-  check('실시간 자동 교체 카드', await page.getByTestId('v105-live').isVisible());
-  const liveText = await page.getByTestId('v105-live').innerText();
-  check('교체 조건 표기', liveText.includes('3연패') || liveText.includes('승률'), liveText.slice(0, 120));
-  check('교체 이력이 리포트에 표시', liveText.includes('사용자 선택') || liveText.includes('→'), '');
-  check('1분봉·5분봉 설명', reportText.includes('1분봉') && reportText.includes('5분봉'), '');
+  check('1분봉 풀 카드', await page.getByTestId('v106-pool-1m').isVisible());
+  check('5분봉 풀 카드', await page.getByTestId('v106-pool-5m').isVisible());
+  const pool1 = await page.getByTestId('v106-pool-1m').innerText();
+  const pool5 = await page.getByTestId('v106-pool-5m').innerText();
+  check('1분봉 풀에 5기법', (pool1.match(/승률/g) ?? []).length >= 5, pool1.slice(0, 120));
+  check('5분봉 풀에 5기법', (pool5.match(/승률/g) ?? []).length >= 5, pool5.slice(0, 120));
+  check('1분봉 풀에 다수 진입 설명', pool1.includes('다리') || pool1.includes('빠른'), '');
+  check('5분봉 풀에 실측 스프레드 안내', pool5.includes('$15.00') || pool5.includes('스프레드'), '');
+  check('1분봉 종목별 카드', await page.getByTestId('v106-symbol-1m').isVisible());
+  check('5분봉 종목별 카드', await page.getByTestId('v106-symbol-5m').isVisible());
+  check('1분봉 OOS 카드', await page.getByTestId('v106-oos-1m').isVisible());
+  check('5분봉 OOS 카드', await page.getByTestId('v106-oos-5m').isVisible());
+  const live1 = await page.getByTestId('v106-live-1m').innerText();
+  check('1분봉 자동 교체 카드', live1.includes('교체 조건'), live1.slice(0, 120));
+  check('1분봉 교체 이력 표시', live1.includes('사용자 선택') || live1.includes('→'), '');
+  check('2개 분봉 설명', reportText.includes('1분봉') && reportText.includes('5분봉'), '');
   check('영문 파라미터 없음', !reportText.includes('Basket Target'), '');
   await page.screenshot({ path: path.join(SHOTS, '02-report.png') });
+  await page.screenshot({ path: path.join(SHOTS, '10-report-v106.png'), fullPage: true });
 
-  // 이전 검증 기록 접기/펼치기
-  await page.locator('summary.summary').click();
+  await tap(page.locator('summary.summary'));
   await wait(400);
-  check('v1.0.2 엔진 검증 카드', await page.getByTestId('v102-check').isVisible());
-  check('v1.0.3 실측 스프레드 카드', await page.getByTestId('v103-check').isVisible());
-  const v103Text = await page.getByTestId('v103-check').innerText();
-  check('v1.0.3 카드에 실측 심볼·스프레드', v103Text.includes('GOLD') && v103Text.includes('BITCOIN') && v103Text.includes('$15.00'), v103Text.slice(0, 120));
-  await page.screenshot({ path: path.join(SHOTS, '07-report-v105.png') });
+  check('이전 버전(v1.0.5) 기록 접힘 카드', reportText.includes('v1.0.5') || (await page.locator('.app').innerText()).includes('v1.0.5'), '');
 
   // 3) 설정
-  await page.getByRole('button', { name: /설정/ }).click();
+  await tap(page.getByRole('button', { name: /설정/ }));
   await wait(600);
   const settingsText = await page.locator('.app').innerText();
   check('설정 토큰 입력', await page.locator('#token').isVisible());
@@ -197,12 +240,12 @@ try {
   const setBtc = await page.getByTestId('set-spread-BTCUSD').innerText();
   check('설정에 비트코인 스프레드 $15.00', setBtc.includes('$15.00'), setBtc);
   check('주말 자동 전환 토글', await page.getByTestId('toggle-weekend').isVisible());
-  check('연속 추가 진입 토글(기본 꺼짐)', (await page.getByTestId('toggle-stacking').getAttribute('aria-checked')) === 'false', '');
+  check('다수 연속 진입 토글(기본 켜짐)', (await page.getByTestId('toggle-stacking').getAttribute('aria-checked')) === 'true', '');
   check('심볼 확인 버튼', await page.getByTestId('symbol-check').isVisible());
+  check('설정에 v1.0.6 표기', settingsText.includes('1.0.6'), '');
   await page.screenshot({ path: path.join(SHOTS, '03-settings.png') });
 
-  // 연결 테스트 (토큰 없음 → 오류 메시지 방어 확인)
-  await page.getByTestId('connect-test').click();
+  await tap(page.getByTestId('connect-test'));
   await wait(500);
   const res = await page.getByTestId('connect-result').innerText();
   check('토큰 없음 안내', res.includes('토큰'), res);

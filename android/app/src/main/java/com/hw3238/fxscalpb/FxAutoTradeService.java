@@ -16,17 +16,20 @@ import android.os.Looper;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * 화면이 꺼져 있어도 8초마다 MetaApi를 폴링해
- * 5분봉 방향 + 1분봉 트리거가 맞을 때만 진입하고, 기법별 익절·손절·본전·추적 손절로 청산한다.
- * 실행 중 기법의 최근 승률이 기준 아래로 떨어지면 최근 캔들 점수가 가장 높은 기법으로 자동 교체한다(v1.0.5).
+ * 화면이 꺼져 있어도 8초마다 MetaApi를 폴링한다 (v1.0.6).
+ * 1분봉 채널과 5분봉 채널이 서로를 기다리지 않고 각자의 기법으로 진입하고,
+ * 가격이 간격만큼 움직일 때마다 다리를 쌓은 뒤 합산 수익이 목표에 닿으면 그 자리에서 전량 청산한다.
+ * 채널별 승률이 기준 아래로 떨어지면 같은 분봉 풀에서 점수가 가장 높은 기법으로 자동 교체한다.
  */
 public class FxAutoTradeService extends Service {
     public static final String PREFS = "fxs_native";
@@ -35,22 +38,21 @@ public class FxAutoTradeService extends Service {
     public static final String KEY_REGION = "region";
     public static final String KEY_SYMBOLS = "symbols";
     public static final String KEY_RUNNING = "running";
-    /** 종목별 최고 합산 수익(트레일링 기준) 저장 접두어 */
+    public static final String KEY_STACKING = "stacking";
+    static final String KEY_STRATEGY_1M = "strategy1m";
+    static final String KEY_STRATEGY_5M = "strategy5m";
     private static final String KEY_PEAK = "peak_";
-    /** 실행 중 매매기법 */
-    static final String KEY_STRATEGY = "strategy";
-    /** 종목별 진입 기법 */
-    private static final String KEY_SYM_STRATEGY = "symstrategy_";
-    /** 최근 청산 결과(JSON) · 연속 손실 · 마지막 교체 시각 */
+    private static final String KEY_ENTRY_AT = "entryAt_";
     private static final String KEY_OUTCOMES = "outcomes";
-    private static final String KEY_LAST_SWITCH = "lastSwitch";
-    private static final String KEY_SWITCH_LOG = "switchLog";
+    private static final String KEY_LAST_SWITCH = "lastSwitch_";
+    private static final String KEY_SWITCH_LOG = "switchLog_";
 
     private static final String CHANNEL_ID = "fxscalp_auto";
     private static final int NOTI_ID = 4101;
     private static final long INTERVAL_MS = 8000L;
     private static final long SWITCH_COOLDOWN_MS = 10 * 60 * 1000L;
-    private static final int MAX_OUTCOMES = 60;
+    private static final int MAX_OUTCOMES = 80;
+    private static final String[] TFS = { "1m", "5m" };
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ExecutorService pool = Executors.newSingleThreadExecutor();
@@ -59,9 +61,7 @@ public class FxAutoTradeService extends Service {
 
     private static final Map<String, Double> CONTRACT = new HashMap<>();
     private static final Map<String, Double> SPREAD = new HashMap<>();
-    private static final Map<String, Integer> DIGITS = new HashMap<>();
     static {
-        // FxPro-MT5(515860831) 실계좌의 실제 심볼명·계약 단위·실측 왕복 스프레드
         CONTRACT.put("GOLD", 100.0);
         CONTRACT.put("GOLD365", 100.0);
         CONTRACT.put("BITCOIN", 1.0);
@@ -74,12 +74,6 @@ public class FxAutoTradeService extends Service {
         SPREAD.put("EURUSD", 0.00007);
         SPREAD.put("XAUUSD", 0.34);
         SPREAD.put("BTCUSD", 15.0);
-        DIGITS.put("GOLD", 2);
-        DIGITS.put("GOLD365", 2);
-        DIGITS.put("BITCOIN", 2);
-        DIGITS.put("EURUSD", 5);
-        DIGITS.put("XAUUSD", 2);
-        DIGITS.put("BTCUSD", 1);
     }
 
     @Override
@@ -90,7 +84,7 @@ public class FxAutoTradeService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        startForeground(NOTI_ID, buildNotification("자동매매 감시 중", "8초마다 1분봉·5분봉을 확인합니다"));
+        startForeground(NOTI_ID, buildNotification("자동매매 감시 중", "8초마다 1분봉·5분봉을 따로 확인합니다"));
         if (!loop) {
             loop = true;
             handler.post(tick);
@@ -132,7 +126,6 @@ public class FxAutoTradeService extends Service {
         return t;
     }
 
-    /** ISO8601 → epoch ms (minSdk 22 에서도 동작하도록 SimpleDateFormat 사용) */
     private static long parseTime(String iso) {
         if (iso == null || iso.isEmpty()) return 0;
         String[] patterns = {"yyyy-MM-dd'T'HH:mm:ss.SSSXXX", "yyyy-MM-dd'T'HH:mm:ssXXX", "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", "yyyy-MM-dd'T'HH:mm:ss'Z'"};
@@ -149,21 +142,20 @@ public class FxAutoTradeService extends Service {
         return 0;
     }
 
-    private static FxStrategy.Series buildSeries(JSONArray m1, JSONArray m5) {
-        int n1 = m1.length();
-        int n5 = m5.length();
-        if (n1 < 60 || n5 < 30) return null;
-        double[] o = new double[n1], c = new double[n1], h = new double[n1], l = new double[n1], v = new double[n1];
-        parse(o, m1, "open", 0);
-        parse(c, m1, "close", 0);
-        parse(h, m1, "high", 0);
-        parse(l, m1, "low", 0);
-        parse(v, m1, "tickVolume", 1);
-        double[] c5 = new double[n5], h5 = new double[n5], l5 = new double[n5];
-        parse(c5, m5, "close", 0);
-        parse(h5, m5, "high", 0);
-        parse(l5, m5, "low", 0);
-        return new FxStrategy.Series(o, c, h, l, v, times(m1), c5, h5, l5, times(m5));
+    private static FxStrategy.Series buildSeries(JSONArray rows, int min) {
+        int n = rows.length();
+        if (n < min) return null;
+        double[] o = new double[n], c = new double[n], h = new double[n], l = new double[n], v = new double[n];
+        parse(o, rows, "open", 0);
+        parse(c, rows, "close", 0);
+        parse(h, rows, "high", 0);
+        parse(l, rows, "low", 0);
+        parse(v, rows, "tickVolume", 1);
+        return new FxStrategy.Series(o, c, h, l, v, times(rows));
+    }
+
+    private static String channelOf(String comment) {
+        return comment != null && comment.toLowerCase().replace(" ", "").contains("5m") ? "5m" : "1m";
     }
 
     private void runOnce() throws Exception {
@@ -176,133 +168,168 @@ public class FxAutoTradeService extends Service {
             lastLine = "토큰 또는 계좌 ID가 없습니다";
             return;
         }
+        boolean stacking = sp.getBoolean(KEY_STACKING, true);
         Set<String> enabled = new HashSet<>();
-        for (String s : symbolsCsv.split(",")) {
-            if (!s.trim().isEmpty()) enabled.add(s.trim());
+        for (String s : symbolsCsv.split(",")) if (!s.trim().isEmpty()) enabled.add(s.trim());
+
+        Map<String, String> active = new HashMap<>();
+        for (String tf : TFS) {
+            String id = sp.getString("5m".equals(tf) ? KEY_STRATEGY_5M : KEY_STRATEGY_1M, FxStrategy.defaultOf(tf));
+            if (!FxStrategy.isKnown(id) || !tf.equals(FxStrategy.tfOf(id))) id = FxStrategy.defaultOf(tf);
+            active.put(tf, id);
         }
-        String active = sp.getString(KEY_STRATEGY, FxStrategy.DEFAULT_ID);
-        if (!FxStrategy.isKnown(active)) active = FxStrategy.DEFAULT_ID;
 
         FxApi api = new FxApi(token, accountId, region);
         JSONObject acc = api.accountInformation();
         double equity = acc.optDouble("equity", 10000);
         double freeMargin = acc.optDouble("freeMargin", equity);
         double leverage = acc.optDouble("leverage", 100);
+        if (!(leverage >= 1 && leverage <= 2000)) leverage = 100;
 
         JSONArray positions = api.positions();
+        // symbol|tf 별 묶음
         Map<String, Double> pnl = new HashMap<>();
         Map<String, Double> volume = new HashMap<>();
         Map<String, Integer> legs = new HashMap<>();
         Map<String, Double> lastOpen = new HashMap<>();
         Map<String, String> lastTime = new HashMap<>();
         Map<String, Boolean> isBuy = new HashMap<>();
-
+        Map<String, List<String>> ids = new HashMap<>();
         for (int i = 0; i < positions.length(); i++) {
             JSONObject p = positions.getJSONObject(i);
             String symbol = p.optString("symbol", "");
             if (!enabled.contains(symbol)) continue;
-            double v = p.optDouble("volume", 0);
-            pnl.put(symbol, pnl.getOrDefault(symbol, 0.0) + p.optDouble("unrealizedProfit", 0));
-            volume.put(symbol, volume.getOrDefault(symbol, 0.0) + v);
-            legs.put(symbol, legs.getOrDefault(symbol, 0) + 1);
-            String t = p.optString("time", "");
-            if (t.compareTo(lastTime.getOrDefault(symbol, "")) >= 0) {
-                lastTime.put(symbol, t);
-                lastOpen.put(symbol, p.optDouble("openPrice", 0));
+            String key = symbol + "|" + channelOf(p.optString("comment", ""));
+            pnl.put(key, pnl.getOrDefault(key, 0.0) + p.optDouble("unrealizedProfit", 0));
+            volume.put(key, volume.getOrDefault(key, 0.0) + p.optDouble("volume", 0));
+            legs.put(key, legs.getOrDefault(key, 0) + 1);
+            List<String> list = ids.get(key);
+            if (list == null) {
+                list = new ArrayList<>();
+                ids.put(key, list);
             }
-            isBuy.put(symbol, "POSITION_TYPE_BUY".equals(p.optString("type", "")));
+            list.add(p.optString("id", ""));
+            String t = p.optString("time", "");
+            if (t.compareTo(lastTime.getOrDefault(key, "")) >= 0) {
+                lastTime.put(key, t);
+                lastOpen.put(key, p.optDouble("openPrice", 0));
+            }
+            isBuy.put(key, "POSITION_TYPE_BUY".equals(p.optString("type", "")));
         }
 
-        // 1분봉(진입 타점) + 5분봉(방향·변동성)을 모두 받아 지표를 만든다.
-        Map<String, FxStrategy.Series> series = new HashMap<>();
+        // 종목별 1분봉·5분봉 지표를 한 번씩 만든다.
+        Map<String, FxStrategy.Series> m1 = new HashMap<>();
+        Map<String, FxStrategy.Series> m5 = new HashMap<>();
         for (String symbol : enabled) {
             try {
-                JSONArray m1 = api.candles(symbol, "1m", 240);
-                JSONArray m5 = api.candles(symbol, "5m", 120);
-                FxStrategy.Series s = buildSeries(m1, m5);
-                if (s != null) series.put(symbol, s);
+                m1.put(symbol, buildSeries(api.candles(symbol, "1m", 400), 60));
+                m5.put(symbol, buildSeries(api.candles(symbol, "5m", 240), 60));
             } catch (Exception e) {
                 lastLine = symbol + " 시세 조회 실패: " + e.getMessage();
             }
         }
 
-        boolean closedSomething = false;
+        Set<String> closedTf = new HashSet<>();
         for (String symbol : enabled) {
-            FxStrategy.Series s = series.get(symbol);
-            if (s == null) continue;
             double contract = CONTRACT.getOrDefault(symbol, 1.0);
             double spread = SPREAD.getOrDefault(symbol, 0.0);
-            int idx = s.n - 2;
-            double atr = idx >= 0 ? s.atr1[idx] : 0;
-            String symStrategy = sp.getString(KEY_SYM_STRATEGY + symbol, active);
-            if (!FxStrategy.isKnown(symStrategy)) symStrategy = active;
-            double[] prm = FxStrategy.params(symStrategy);
+            for (String tf : TFS) {
+                FxStrategy.Series s = "5m".equals(tf) ? m5.get(symbol) : m1.get(symbol);
+                if (s == null) continue;
+                int idx = s.n - 2;
+                if (idx < 1) continue;
+                double atr = s.atr[idx];
+                if (!(atr > 0)) continue;
+                String id = active.get(tf);
+                double[] prm = FxStrategy.params(id);
+                String key = symbol + "|" + tf;
+                long barMs = "5m".equals(tf) ? 300000L : 60000L;
 
-            if (legs.containsKey(symbol)) {
-                double totalVolume = volume.getOrDefault(symbol, 0.0);
-                double unit = contract * totalVolume;
-                double currentPnl = pnl.getOrDefault(symbol, 0.0);
-                double atrUsd = atr > 0 ? unit * atr : 0;
-                double tpUsd = atrUsd * prm[0];
-                double slUsd = Math.max(atrUsd * prm[1], 0.01);
-                double beUsd = atrUsd * prm[3];
-                double armUsd = atrUsd * prm[2];
-                double trailUsd = atrUsd * prm[4];
-                double storedPeak = sp.getFloat(KEY_PEAK + symbol, 0f);
-                double peak = Math.max(currentPnl, storedPeak);
-                if (peak > storedPeak) sp.edit().putFloat(KEY_PEAK + symbol, (float) peak).apply();
-                boolean beOn = beUsd > 0 && peak >= beUsd;
-                boolean trailOn = armUsd > 0 && peak >= armUsd;
-                String reason = null;
-                if (currentPnl <= -slUsd) reason = "SL";
-                else if (tpUsd > 0 && currentPnl >= tpUsd) reason = "TP";
-                else if (beOn && currentPnl <= 0) reason = "BE";
-                else if (trailOn && currentPnl <= peak - trailUsd) reason = "TRAIL";
+                if (legs.containsKey(key)) {
+                    double totalVolume = volume.getOrDefault(key, 0.0);
+                    double unit = contract * totalVolume;
+                    double currentPnl = pnl.getOrDefault(key, 0.0);
+                    double atrUsd = unit * atr;
+                    double tpUsd = atrUsd * prm[0];
+                    double slUsd = Math.min(Math.max(atrUsd * prm[1], 0.01), equity * 0.25);
+                    double cycleLoss = equity * (prm[10] / 100.0);
+                    double quickUsd = atrUsd * prm[8];
+                    double armUsd = atrUsd * prm[2];
+                    double trailUsd = atrUsd * prm[4];
+                    String peakKey = KEY_PEAK + key;
+                    double storedPeak = sp.getFloat(peakKey, 0f);
+                    double peak = Math.max(currentPnl, storedPeak);
+                    if (peak > storedPeak) sp.edit().putFloat(peakKey, (float) peak).apply();
+                    boolean trailOn = armUsd > 0 && peak >= armUsd;
+                    long entryAt = sp.getLong(KEY_ENTRY_AT + key, 0);
+                    long ageMs = entryAt > 0 ? System.currentTimeMillis() - entryAt : 0;
+                    String reason = null;
+                    if (currentPnl <= -Math.min(slUsd, cycleLoss)) reason = "SL";
+                    else if (tpUsd > 0 && currentPnl >= tpUsd) reason = "TP";
+                    else if (quickUsd > 0 && currentPnl >= quickUsd) reason = "FAST";
+                    else if (trailOn && currentPnl <= peak - trailUsd) reason = "TRAIL";
+                    else if (prm[11] > 0 && ageMs >= (long) prm[11] * barMs) reason = "TIME";
 
-                if (reason != null) {
-                    api.closeSymbol(symbol);
-                    sp.edit().remove(KEY_PEAK + symbol).apply();
-                    recordOutcome(sp, symStrategy, currentPnl);
-                    closedSomething = true;
-                    lastLine = symbol + " " + FxStrategy.shortName(symStrategy) + " " + reason + " · "
-                            + FxApi.round2(currentPnl) + " USD 청산";
+                    if (reason != null) {
+                        api.closePositions(ids.get(key));
+                        sp.edit().remove(peakKey).remove(KEY_ENTRY_AT + key).apply();
+                        recordOutcome(sp, tf, id, currentPnl);
+                        closedTf.add(tf);
+                        lastLine = symbol + " " + tf + " " + FxStrategy.shortName(id) + " " + reason + " · "
+                                + FxApi.round2(currentPnl) + " USD 청산";
+                        continue;
+                    }
+
+                    // 다수 포지션 연속 진입 — 간격만큼 움직였으면 한 단 더.
+                    if (stacking) {
+                        double lastEntry = lastOpen.getOrDefault(key, 0.0);
+                        double price = "5m".equals(tf) ? s.c[idx] : s.c[idx];
+                        double gap = Math.max(prm[6] * atr, spread * prm[7]);
+                        if (price > 0 && lastEntry > 0 && Math.abs(price - lastEntry) >= gap - 1e-9) {
+                            double base = FxSignal.baseLot(equity, contract, price, leverage);
+                            double lot = FxSignal.capLotByMargin(contract, price, base, freeMargin, leverage);
+                            if (lot > 0) {
+                                boolean buy = isBuy.getOrDefault(key, true);
+                                api.open(symbol, buy, lot, "FXS " + tf);
+                                lastLine = symbol + " " + tf + " " + (legs.get(key) + 1) + "단 추가 · " + lot + "랏";
+                                continue;
+                            }
+                        }
+                    }
+                    lastLine = symbol + " " + tf + " " + FxStrategy.shortName(id)
+                            + (trailOn ? " 추적 중 · 최고 " + FxApi.round2(peak) : " 보유 " + legs.get(key) + "단")
+                            + " " + FxApi.round2(currentPnl) + " USD";
                     continue;
                 }
 
-                // 연속 추가 진입은 웹 설정과 별개로 백그라운드에서 하지 않는다(기법 성적 유지).
-                lastLine = symbol + " " + FxStrategy.shortName(symStrategy)
-                        + (trailOn ? " 추적 중 · 최고 " + FxApi.round2(peak) : " 보유") + " " + FxApi.round2(currentPnl) + " USD";
-                continue;
-            }
-
-            if (idx < 1 || atr <= 0) continue;
-            int sig = FxStrategy.signal(active, s, idx);
-            if (sig == 0) {
-                lastLine = symbol + " " + FxStrategy.shortName(active) + " 신호 대기";
-                continue;
-            }
-            if (spread > 0 && atr < spread * prm[5]) {
-                lastLine = symbol + " 변동성 부족 (ATR " + FxApi.round2(atr / spread) + "× 스프레드) 대기";
-                continue;
-            }
-            double price = s.c1[idx];
-            if (price <= 0) continue;
-            double base = FxSignal.baseLot(equity, contract, price, leverage);
-            double lot = FxSignal.capLotByMargin(contract, price, FxSignal.legLot(base, 0), freeMargin, leverage);
-            if (lot > 0) {
-                api.open(symbol, sig > 0, lot);
-                sp.edit().putFloat(KEY_PEAK + symbol, 0f).putString(KEY_SYM_STRATEGY + symbol, active).apply();
-                lastLine = symbol + (sig > 0 ? " 매수" : " 매도") + " 진입 · " + lot + "랏 · " + FxStrategy.shortName(active);
-            } else {
-                lastLine = symbol + " 가용 증거금 부족 · 진입 대기";
+                int sig = FxStrategy.signal(id, s, idx);
+                if (sig == 0) continue;
+                if (spread > 0 && atr < spread * prm[5]) {
+                    lastLine = symbol + " " + tf + " 변동성 부족 (ATR " + FxApi.round2(atr / spread) + "× 스프레드) 대기";
+                    continue;
+                }
+                double price = s.c[idx];
+                if (price <= 0) continue;
+                double base = FxSignal.baseLot(equity, contract, price, leverage);
+                double lot = FxSignal.capLotByMargin(contract, price, FxSignal.legLot(base, 0), freeMargin, leverage);
+                if (lot > 0) {
+                    api.open(symbol, sig > 0, lot, "FXS " + tf);
+                    sp.edit()
+                            .putFloat(KEY_PEAK + key, 0f)
+                            .putLong(KEY_ENTRY_AT + key, System.currentTimeMillis())
+                            .apply();
+                    lastLine = symbol + " " + tf + " " + (sig > 0 ? "매수" : "매도") + " 진입 · " + lot + "랏 · " + FxStrategy.shortName(id);
+                } else {
+                    lastLine = symbol + " " + tf + " 가용 증거금 부족 · 진입 대기";
+                }
             }
         }
 
-        if (closedSomething) maybeSwitch(sp, active, series);
+        for (String tf : closedTf) maybeSwitch(sp, tf, active.get(tf), "5m".equals(tf) ? m5 : m1);
     }
 
-    /** 최근 청산 성적이 기준 아래면 최근 캔들 점수가 가장 높은 기법으로 교체한다. */
-    private void maybeSwitch(SharedPreferences sp, String active, Map<String, FxStrategy.Series> series) {
+    /** 같은 분봉 풀 안에서 최근 청산 성적이 기준 아래면 점수가 가장 높은 기법으로 교체한다. */
+    private void maybeSwitch(SharedPreferences sp, String tf, String active, Map<String, FxStrategy.Series> series) {
         JSONArray arr;
         try {
             arr = new JSONArray(sp.getString(KEY_OUTCOMES, "[]"));
@@ -313,7 +340,7 @@ public class FxAutoTradeService extends Service {
         double gw = 0, gl = 0;
         for (int i = 0; i < arr.length(); i++) {
             JSONObject o = arr.optJSONObject(i);
-            if (o == null || !active.equals(o.optString("s", ""))) continue;
+            if (o == null || !tf.equals(o.optString("tf", "1m")) || !active.equals(o.optString("s", ""))) continue;
             trades++;
             double p = o.optDouble("pnl", 0);
             if (p > 0) {
@@ -325,7 +352,7 @@ public class FxAutoTradeService extends Service {
         }
         for (int i = arr.length() - 1; i >= 0; i--) {
             JSONObject o = arr.optJSONObject(i);
-            if (o == null || !active.equals(o.optString("s", ""))) continue;
+            if (o == null || !tf.equals(o.optString("tf", "1m")) || !active.equals(o.optString("s", ""))) continue;
             if (o.optDouble("pnl", 0) <= 0) streak++;
             else break;
         }
@@ -333,34 +360,38 @@ public class FxAutoTradeService extends Service {
         double pf = gl > 0 ? gw / gl : (gw > 0 ? 99 : 0);
         String why = FxStrategy.judge(trades, winRate, pf, streak);
         if (why == null) return;
-        long last = sp.getLong(KEY_LAST_SWITCH, 0);
+        long last = sp.getLong(KEY_LAST_SWITCH + tf, 0);
         if (System.currentTimeMillis() - last < SWITCH_COOLDOWN_MS) return;
 
-        FxStrategy.Score[] scores = new FxStrategy.Score[FxStrategy.IDS.length];
-        for (int i = 0; i < FxStrategy.IDS.length; i++) {
+        String[] pool = FxStrategy.idsOf(tf);
+        FxStrategy.Score[] scores = new FxStrategy.Score[pool.length];
+        for (int i = 0; i < pool.length; i++) {
             double bestScore = -1e9;
             int totalTrades = 0;
             double wr = 0, p = 0;
             for (Map.Entry<String, FxStrategy.Series> e : series.entrySet()) {
                 String symbol = e.getKey();
-                FxStrategy.Score sc = FxStrategy.score(FxStrategy.IDS[i], e.getValue(),
+                FxStrategy.Score sc = FxStrategy.score(pool[i], e.getValue(),
                         SPREAD.getOrDefault(symbol, 0.0), CONTRACT.getOrDefault(symbol, 1.0));
                 if (sc.score > bestScore) bestScore = sc.score;
                 totalTrades += sc.trades;
                 wr += sc.winRate * sc.trades;
                 p = sc.profitFactor;
             }
-            scores[i] = new FxStrategy.Score(FxStrategy.IDS[i], totalTrades, totalTrades > 0 ? wr / totalTrades : 0, p, 0, bestScore);
+            scores[i] = new FxStrategy.Score(pool[i], totalTrades, totalTrades > 0 ? wr / totalTrades : 0, p, 0, bestScore);
         }
         FxStrategy.Score pick = FxStrategy.pick(scores, active);
         if (pick == null) return;
 
-        sp.edit().putString(KEY_STRATEGY, pick.id).putLong(KEY_LAST_SWITCH, System.currentTimeMillis()).apply();
-        String log = sp.getString(KEY_SWITCH_LOG, "[]");
+        sp.edit()
+                .putString("5m".equals(tf) ? KEY_STRATEGY_5M : KEY_STRATEGY_1M, pick.id)
+                .putLong(KEY_LAST_SWITCH + tf, System.currentTimeMillis())
+                .apply();
         try {
-            JSONArray logArr = new JSONArray(log);
+            JSONArray logArr = new JSONArray(sp.getString(KEY_SWITCH_LOG + tf, "[]"));
             JSONObject row = new JSONObject();
             row.put("at", System.currentTimeMillis());
+            row.put("tf", tf);
             row.put("from", active);
             row.put("to", pick.id);
             row.put("reason", why);
@@ -368,19 +399,19 @@ public class FxAutoTradeService extends Service {
             JSONArray next = new JSONArray();
             next.put(row);
             for (int i = 0; i < Math.min(logArr.length(), 9); i++) next.put(logArr.get(i));
-            sp.edit().putString(KEY_SWITCH_LOG, next.toString()).apply();
+            sp.edit().putString(KEY_SWITCH_LOG + tf, next.toString()).apply();
         } catch (Exception ignore) {
             /* 기록 실패는 교체를 막지 않는다 */
         }
-        lastLine = "매매기법 자동 교체 · " + FxStrategy.shortName(active) + " → " + FxStrategy.shortName(pick.id)
-                + " (" + why + ")";
+        lastLine = tf + " 기법 자동 교체 · " + FxStrategy.shortName(active) + " → " + FxStrategy.shortName(pick.id) + " (" + why + ")";
     }
 
-    private void recordOutcome(SharedPreferences sp, String strategyId, double pnl) {
+    private void recordOutcome(SharedPreferences sp, String tf, String strategyId, double pnl) {
         try {
             JSONArray arr = new JSONArray(sp.getString(KEY_OUTCOMES, "[]"));
             JSONObject row = new JSONObject();
             row.put("s", strategyId);
+            row.put("tf", tf);
             row.put("pnl", FxApi.round2(pnl));
             row.put("at", System.currentTimeMillis());
             JSONArray next = new JSONArray();
@@ -395,7 +426,7 @@ public class FxAutoTradeService extends Service {
     private void createChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel ch = new NotificationChannel(CHANNEL_ID, "자동매매 감시", NotificationManager.IMPORTANCE_LOW);
-            ch.setDescription("화면이 꺼져 있어도 기법 신호와 합산 손익을 감시합니다");
+            ch.setDescription("화면이 꺼져 있어도 1분봉·5분봉 기법 신호와 합산 손익을 감시합니다");
             NotificationManager nm = getSystemService(NotificationManager.class);
             if (nm != null) nm.createNotificationChannel(ch);
         }

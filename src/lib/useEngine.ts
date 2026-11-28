@@ -19,29 +19,41 @@ import {
 } from './strategy';
 import {
   DEFAULT_POLICY,
+  POOLS,
   STRATEGY_BY_ID,
-  buildMtf,
+  TIMEFRAMES,
+  buildTf,
   canSwitch,
   evaluatePool,
   judgePerformance,
-  m5Trend,
   performance,
   pickReplacement,
   signalAt,
-  type MtfIndicators,
+  strategyFor,
+  tfOf,
   type PoolScore,
-  type SignalDetail,
   type StrategyId,
   type SwitchRecord,
+  type TfIndicators,
+  type Timeframe,
   type TradeOutcome,
-  isStrategyId,
 } from './strategies';
 
-export interface TfSignal {
-  /** 1분봉 트리거 (활성 기법의 방향) */
-  m1: 'long' | 'short' | null;
-  /** 5분봉 방향 */
-  m5: 'up' | 'down' | 'flat';
+export interface ChannelState {
+  tf: Timeframe;
+  /** 이 채널에서 실행 중인 기법 */
+  strategy: StrategyId;
+  /** 활성 기법의 최근 실시간 성적 */
+  perf: ReturnType<typeof performance>;
+  /** 이 채널 풀의 실시간 백테스트 점수 */
+  scores: PoolScore[];
+  /** 이 채널의 종목별 진입 신호 */
+  signals: Partial<Record<SymbolKey, 'long' | 'short' | null>>;
+  /** 이 채널의 종목별 대기 사유 */
+  waitNotes: Partial<Record<SymbolKey, string>>;
+  /** 이 채널의 종목별 ATR·종가 */
+  indicators: Partial<Record<SymbolKey, Indicators>>;
+  switches: SwitchRecord[];
 }
 
 export interface EngineState {
@@ -49,32 +61,33 @@ export interface EngineState {
   error: string | null;
   account: AccountSnapshot | null;
   baskets: Basket[];
-  /** 5분봉 (기존 화면 호환) */
+  /** 5분봉 */
   candles: Partial<Record<SymbolKey, Candle[]>>;
-  /** 1분봉 (v1.0.5) */
+  /** 1분봉 */
   candles1m: Partial<Record<SymbolKey, Candle[]>>;
-  indicators: Partial<Record<SymbolKey, Indicators>>;
-  /** 활성 기법의 1분봉 신호 */
-  signals: Partial<Record<SymbolKey, 'long' | 'short' | null>>;
-  /** 1분봉·5분봉 신호 상태 */
-  tfSignals: Partial<Record<SymbolKey, TfSignal>>;
-  /** 종목별 실제 스프레드 (실계좌는 current-price, 가상 데모는 실측 기본값) */
+  /** 종목별 두 채널 신호 (1분봉/5분봉 각각) */
+  tfSignals: Partial<Record<SymbolKey, Record<Timeframe, 'long' | 'short' | null>>>;
+  /** 채널별 상태 (1분봉·5분봉 독립) */
+  channels: Record<Timeframe, ChannelState>;
   quotes: Partial<Record<SymbolKey, SpreadQuote>>;
-  /** 종목별 시세(캔들) 조회 실패 사유 */
   feedIssues: Partial<Record<SymbolKey, string>>;
-  /** 종목별 진입 대기 사유 (신호 없음·변동성 부족 등) */
   waitNotes: Partial<Record<SymbolKey, string>>;
-  /** 현재 실행 중인 매매기법 */
-  strategy: StrategyId;
-  /** 활성 기법의 최근 실시간 성적 */
-  strategyPerf: ReturnType<typeof performance>;
-  /** 기법 풀 실시간 백테스트 점수 */
-  strategyScores: PoolScore[];
-  /** 자동·수동 교체 이력 (최신 순) */
-  switches: SwitchRecord[];
   lastSync: number | null;
   busy: boolean;
 }
+
+const emptyPerf = () => ({ trades: 0, wins: 0, winRate: 0, profitFactor: 0, streak: 0, netPnl: 0 });
+
+const emptyChannel = (tf: Timeframe, strategy: StrategyId): ChannelState => ({
+  tf,
+  strategy,
+  perf: emptyPerf(),
+  scores: [],
+  signals: {},
+  waitNotes: {},
+  indicators: {},
+  switches: [],
+});
 
 const initialState: EngineState = {
   connection: 'idle',
@@ -83,52 +96,63 @@ const initialState: EngineState = {
   baskets: [],
   candles: {},
   candles1m: {},
-  indicators: {},
-  signals: {},
   tfSignals: {},
+  channels: {
+    '1m': emptyChannel('1m', POOLS['1m'][1].id),
+    '5m': emptyChannel('5m', POOLS['5m'][0].id),
+  },
   quotes: {},
   feedIssues: {},
   waitNotes: {},
-  strategy: 'bb-rsi-reversal',
-  strategyPerf: { trades: 0, wins: 0, winRate: 0, profitFactor: 0, streak: 0, netPnl: 0 },
-  strategyScores: [],
-  switches: [],
   lastSync: null,
   busy: false,
 };
 
-const PEAK_KEY = 'fxs.peaks.v2';
-const STRATEGY_KEY = 'fxs.strategy.v1';
-const OUTCOMES_KEY = 'fxs.strategy.trades.v1';
-const MAX_OUTCOMES = 60;
-const SCORE_WINDOW_M1 = 600;
+const PEAK_KEY = 'fxs.peaks.v3';
+const CHANNEL_KEY = 'fxs.channels.v2';
+const OUTCOMES_KEY = 'fxs.outcomes.v2';
+const MAX_OUTCOMES = 80;
+/** 채널별 점수 계산 표본 — 1분봉 600봉(10시간), 5분봉 400봉(33시간) */
+const SCORE_BARS: Record<Timeframe, number> = { '1m': 600, '5m': 400 };
 
-interface StrategyStore {
+interface ChannelStore {
   activeId: StrategyId;
   lastSwitchAt: number;
   switches: SwitchRecord[];
 }
 
-const DEFAULT_STORE: StrategyStore = { activeId: 'bb-rsi-reversal', lastSwitchAt: 0, switches: [] };
+type ChannelStoreMap = Record<Timeframe, ChannelStore>;
 
-function loadStrategyStore(): StrategyStore {
+const defaultStore = (): ChannelStoreMap => ({
+  '1m': { activeId: POOLS['1m'][1].id, lastSwitchAt: 0, switches: [] },
+  '5m': { activeId: POOLS['5m'][0].id, lastSwitchAt: 0, switches: [] },
+});
+
+function loadChannelStore(): ChannelStoreMap {
+  const fallback = defaultStore();
   try {
-    const raw = window.localStorage.getItem(STRATEGY_KEY);
-    if (!raw) return DEFAULT_STORE;
-    const parsed = JSON.parse(raw) as Partial<StrategyStore>;
-    return {
-      activeId: isStrategyId(parsed.activeId) ? parsed.activeId : DEFAULT_STORE.activeId,
-      lastSwitchAt: Number.isFinite(parsed.lastSwitchAt) ? Number(parsed.lastSwitchAt) : 0,
-      switches: Array.isArray(parsed.switches) ? parsed.switches.slice(0, 20) : [],
-    };
+    const raw = window.localStorage.getItem(CHANNEL_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<ChannelStoreMap>;
+    const out = defaultStore();
+    for (const tf of TIMEFRAMES) {
+      const row = parsed[tf];
+      if (!row) continue;
+      out[tf] = {
+        activeId: strategyFor(tf, row.activeId).id,
+        lastSwitchAt: Number.isFinite(row.lastSwitchAt) ? Number(row.lastSwitchAt) : 0,
+        switches: Array.isArray(row.switches) ? row.switches.slice(0, 20) : [],
+      };
+    }
+    return out;
   } catch {
-    return DEFAULT_STORE;
+    return fallback;
   }
 }
 
-function saveStrategyStore(store: StrategyStore) {
+function saveChannelStore(store: ChannelStoreMap) {
   try {
-    window.localStorage.setItem(STRATEGY_KEY, JSON.stringify(store));
+    window.localStorage.setItem(CHANNEL_KEY, JSON.stringify(store));
   } catch {
     /* 저장 실패는 치명적이지 않다 */
   }
@@ -142,7 +166,7 @@ function loadOutcomes(): TradeOutcome[] {
     if (!Array.isArray(parsed)) return [];
     return parsed
       .filter((o) => o && typeof o.pnl === 'number' && typeof o.at === 'number')
-      .map((o) => ({ ...o, strategyId: isStrategyId(o.strategyId) ? o.strategyId : 'bb-rsi-reversal' }))
+      .map((o): TradeOutcome => ({ ...o, tf: o.tf === '5m' ? '5m' : '1m' }))
       .slice(-MAX_OUTCOMES);
   } catch {
     return [];
@@ -157,14 +181,13 @@ function saveOutcomes(rows: TradeOutcome[]) {
   }
 }
 
-function loadPeaks(): Partial<Record<SymbolKey, number>> {
+function loadPeaks(): Partial<Record<string, number>> {
   try {
     const raw = window.localStorage.getItem(PEAK_KEY);
     if (!raw) return {};
-    const parsed = JSON.parse(raw) as Partial<Record<SymbolKey, number>>;
-    const out: Partial<Record<SymbolKey, number>> = {};
-    (Object.keys(SYMBOLS) as SymbolKey[]).forEach((k) => {
-      const v = parsed[k];
+    const parsed = JSON.parse(raw) as Partial<Record<string, number>>;
+    const out: Partial<Record<string, number>> = {};
+    Object.entries(parsed).forEach(([k, v]) => {
       if (typeof v === 'number' && Number.isFinite(v)) out[k] = v;
     });
     return out;
@@ -173,7 +196,7 @@ function loadPeaks(): Partial<Record<SymbolKey, number>> {
   }
 }
 
-function savePeaks(peaks: Partial<Record<SymbolKey, number>>) {
+function savePeaks(peaks: Partial<Record<string, number>>) {
   try {
     window.localStorage.setItem(PEAK_KEY, JSON.stringify(peaks));
   } catch {
@@ -188,48 +211,66 @@ function errText(e: unknown): string {
 
 const cfgOf = (id: StrategyId): TrailingConfig => {
   const p = STRATEGY_BY_ID[id].params;
-  return { tpAtr: p.tpAtr, slAtr: p.slAtr, armAtr: p.armAtr, giveBackAtr: p.giveBackAtr, beAtr: p.beAtr, trailAtr: p.trailAtr };
+  return {
+    tpAtr: p.tpAtr,
+    slAtr: p.slAtr,
+    armAtr: p.armAtr,
+    giveBackAtr: p.giveBackAtr,
+    beAtr: p.beAtr,
+    trailAtr: p.trailAtr,
+    quickAtr: p.quickTakeAtr,
+  };
 };
+
+/** 포지션 주문 코멘트에서 채널을 읽는다 — 엔진이 남긴 `FXS 1m` / `FXS 5m` */
+export const channelOfPosition = (comment?: string): Timeframe =>
+  comment && /FXS\s*5m/i.test(comment) ? '5m' : '1m';
 
 export function useEngine(
   settings: AppSettings,
   onLog: (entry: LogEntry) => void,
   onBasketClosed: (entry: HistoryEntry) => void,
 ) {
-  const store = useRef<StrategyStore>(loadStrategyStore());
+  const store = useRef<ChannelStoreMap>(loadChannelStore());
   const outcomes = useRef<TradeOutcome[]>(loadOutcomes());
-  const [state, setState] = useState<EngineState>(() => ({
-    ...initialState,
-    strategy: store.current.activeId,
-    switches: store.current.switches,
-    strategyPerf: performance(outcomes.current.filter((o) => o.strategyId === store.current.activeId)),
-  }));
+  const [state, setState] = useState<EngineState>(() => {
+    const channels = {
+      '1m': emptyChannel('1m', store.current['1m'].activeId),
+      '5m': emptyChannel('5m', store.current['5m'].activeId),
+    };
+    for (const tf of TIMEFRAMES) {
+      channels[tf].switches = store.current[tf].switches;
+      channels[tf].perf = performance(outcomes.current.filter((o) => o.tf === tf && o.strategyId === store.current[tf].activeId));
+    }
+    return { ...initialState, channels };
+  });
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
   const basketsRef = useRef<Basket[]>([]);
   basketsRef.current = state.baskets;
   const inFlight = useRef(false);
   const candleSeen = useRef<Partial<Record<SymbolKey, number>>>({});
-  const indicatorsRef = useRef<Partial<Record<SymbolKey, Indicators>>>({});
-  const signalSideRef = useRef<Partial<Record<SymbolKey, 'long' | 'short'>>>({});
   const candlesRef = useRef<Partial<Record<SymbolKey, Candle[]>>>({});
   const candles1mRef = useRef<Partial<Record<SymbolKey, Candle[]>>>({});
-  const mtfRef = useRef<Partial<Record<SymbolKey, MtfIndicators>>>({});
+  const seriesRef = useRef<Partial<Record<SymbolKey, Record<Timeframe, TfIndicators>>>>({});
   const quotesRef = useRef<Partial<Record<SymbolKey, SpreadQuote>>>({});
-  const basketStrategyRef = useRef<Partial<Record<SymbolKey, StrategyId>>>({});
   const priceRef = useRef<Partial<Record<SymbolKey, number>>>({});
-  const peaksRef = useRef<Partial<Record<SymbolKey, number>>>(loadPeaks());
-  const basketCfgRef = useRef<Partial<Record<SymbolKey, TrailingConfig>>>({});
-  const startingBaskets = useRef<Set<SymbolKey>>(new Set());
-  const lastMarginWarn = useRef<Partial<Record<SymbolKey, number>>>({});
+  const peaksRef = useRef<Partial<Record<string, number>>>(loadPeaks());
+  const basketCfgRef = useRef<Partial<Record<string, TrailingConfig>>>({});
+  const basketStrategyRef = useRef<Partial<Record<string, StrategyId>>>({});
+  const startingBaskets = useRef<Set<string>>(new Set());
+  const lastMarginWarn = useRef<Partial<Record<string, number>>>({});
   const accountIdRef = useRef<string>(settings.activeAccountId);
   const lastQuoteAt = useRef<Partial<Record<SymbolKey, number>>>({});
   const lastCandleErr = useRef<Partial<Record<SymbolKey, number>>>({});
   const weekendLogged = useRef<string>('');
   const lastScoreAt = useRef(0);
-  const scoresRef = useRef<PoolScore[]>([]);
-  const strategyRef = useRef<StrategyId>(store.current.activeId);
-  strategyRef.current = state.strategy;
+  const scoresRef = useRef<Record<Timeframe, PoolScore[]>>({ '1m': [], '5m': [] });
+  const activeRef = useRef<Record<Timeframe, StrategyId>>({
+    '1m': store.current['1m'].activeId,
+    '5m': store.current['5m'].activeId,
+  });
+  activeRef.current = { '1m': state.channels['1m'].strategy, '5m': state.channels['5m'].strategy };
 
   const log = useCallback(
     (level: LogEntry['level'], message: string) =>
@@ -238,7 +279,7 @@ export function useEngine(
   );
 
   const warnNoMargin = useCallback(
-    (key: SymbolKey, text: string) => {
+    (key: string, text: string) => {
       const now = Date.now();
       const last = lastMarginWarn.current[key] ?? 0;
       if (now - last < 60000) return;
@@ -283,34 +324,40 @@ export function useEngine(
     savePeaks(peaksRef.current);
   }, [settings.activeAccountId]);
 
-  /** 활성 기법 신호를 캐시된 지표에서 다시 계산한다(교체 직후 호출). */
+  /** 채널의 활성 기법 신호를 캐시된 지표에서 다시 계산한다(교체 직후 호출). */
   const refreshSignals = useCallback(() => {
-    const id = strategyRef.current;
-    const sigs: Partial<Record<SymbolKey, 'long' | 'short' | null>> = {};
-    const tfs: Partial<Record<SymbolKey, TfSignal>> = {};
-    const notes: Partial<Record<SymbolKey, string>> = {};
-    for (const key of SYMBOL_KEYS) {
-      const ind = mtfRef.current[key];
-      if (!ind) continue;
-      const idx = ind.n >= 2 ? ind.n - 2 : -1;
-      const detail: SignalDetail = idx >= 0 ? signalAt(id, ind, idx) : { side: null, trend: 'flat', trigger: false };
-      sigs[key] = detail.side;
-      tfs[key] = { m1: detail.side, m5: detail.trend };
-      if (!detail.side) {
-        notes[key] = detail.trend === 'up' || detail.trend === 'down' ? '1분봉 트리거 대기' : '5분봉 방향 확인 중';
+    setState((prev) => {
+      const channels = { ...prev.channels };
+      const tfSignals = { ...prev.tfSignals };
+      for (const tf of TIMEFRAMES) {
+        const id = activeRef.current[tf];
+        const def = STRATEGY_BY_ID[id];
+        const signals: Partial<Record<SymbolKey, 'long' | 'short' | null>> = {};
+        const notes: Partial<Record<SymbolKey, string>> = {};
+        for (const key of SYMBOL_KEYS) {
+          const ind = seriesRef.current[key]?.[tf];
+          if (!ind) continue;
+          const idx = ind.n >= 2 ? ind.n - 2 : -1;
+          const detail = idx >= 0 ? signalAt(def, ind, idx) : { side: null, trend: 'flat' as const, trigger: false };
+          signals[key] = detail.side;
+          if (!detail.side) notes[key] = detail.trend !== 'flat' ? '진입 자리 대기' : '추세 확인 중';
+          tfSignals[key] = { ...(tfSignals[key] ?? { '1m': null, '5m': null }), [tf]: detail.side };
+        }
+        channels[tf] = { ...channels[tf], signals, waitNotes: notes };
       }
-    }
-    setState((prev) => ({ ...prev, signals: sigs, tfSignals: tfs, waitNotes: notes }));
+      return { ...prev, channels, tfSignals };
+    });
   }, []);
 
-  /** 기법 교체 (자동·수동 공통) */
+  /** 채널 기법 교체 (자동·수동 공통) */
   const applySwitch = useCallback(
-    (to: StrategyId, reason: string, mode: SwitchRecord['mode'], challenger?: PoolScore, now = Date.now()) => {
-      const from = strategyRef.current;
+    (tf: Timeframe, to: StrategyId, reason: string, mode: SwitchRecord['mode'], challenger?: PoolScore, now = Date.now()) => {
+      const from = activeRef.current[tf];
       if (from === to) return;
-      const perf = performance(outcomes.current.filter((o) => o.strategyId === from));
+      const perf = performance(outcomes.current.filter((o) => o.tf === tf && o.strategyId === from));
       const record: SwitchRecord = {
         at: now,
+        tf,
         from,
         to,
         reason,
@@ -320,30 +367,39 @@ export function useEngine(
         fromTrades: perf.trades,
         mode,
       };
-      store.current = { activeId: to, lastSwitchAt: now, switches: [record, ...store.current.switches].slice(0, 20) };
-      saveStrategyStore(store.current);
-      strategyRef.current = to;
+      store.current = {
+        ...store.current,
+        [tf]: { activeId: to, lastSwitchAt: now, switches: [record, ...store.current[tf].switches].slice(0, 20) },
+      };
+      saveChannelStore(store.current);
+      activeRef.current = { ...activeRef.current, [tf]: to };
       setState((prev) => ({
         ...prev,
-        strategy: to,
-        switches: store.current.switches,
-        strategyPerf: performance(outcomes.current.filter((o) => o.strategyId === to)),
+        channels: {
+          ...prev.channels,
+          [tf]: {
+            ...prev.channels[tf],
+            strategy: to,
+            switches: store.current[tf].switches,
+            perf: performance(outcomes.current.filter((o) => o.tf === tf && o.strategyId === to)),
+          },
+        },
       }));
       refreshSignals();
       log(
         mode === 'auto' ? 'warn' : 'info',
-        `${mode === 'auto' ? '매매기법 자동 교체' : '매매기법 변경'} — ${STRATEGY_BY_ID[from].short} → ${STRATEGY_BY_ID[to].short} · ${reason}` +
-          (challenger ? ` (새 기법 최근 백테스트 승률 ${(challenger.winRate * 100).toFixed(1)}% · 점수 ${challenger.score.toFixed(1)})` : ''),
+        `${tf === '1m' ? '1분봉' : '5분봉'} 기법 ${mode === 'auto' ? '자동 교체' : '변경'} — ${STRATEGY_BY_ID[from].short} → ${STRATEGY_BY_ID[to].short} · ${reason}` +
+          (challenger ? ` (새 기법 백테스트 승률 ${(challenger.winRate * 100).toFixed(1)}% · 점수 ${challenger.score.toFixed(1)})` : ''),
       );
     },
     [log, refreshSignals],
   );
 
-  /** 수동 교체 (화면에서) */
+  /** 수동 교체 (화면에서, 채널별) */
   const switchStrategy = useCallback(
-    (to: StrategyId) => {
-      if (to === strategyRef.current) return;
-      applySwitch(to, '사용자 선택', 'manual');
+    (tf: Timeframe, to: StrategyId) => {
+      if (to === activeRef.current[tf]) return;
+      applySwitch(tf, to, '사용자 선택', 'manual');
     },
     [applySwitch],
   );
@@ -352,8 +408,9 @@ export function useEngine(
     (basket: Basket, reason: HistoryEntry['reason'], strategyId: StrategyId) => {
       const exitPrice = basket.legs.reduce((a, l) => a + l.currentPrice * l.volume, 0) / (basket.totalVolume || 1);
       onBasketClosed({
-        id: `${basket.symbol}-${Date.now()}`,
+        id: `${basket.id}-${Date.now()}`,
         symbol: basket.symbol,
+        tf: basket.tf,
         side: basket.side,
         legs: basket.legs.length,
         volume: basket.totalVolume,
@@ -365,15 +422,23 @@ export function useEngine(
         openedAt: Date.parse(basket.legs[0]?.time ?? '') || Date.now(),
         closedAt: Date.now(),
       });
-      // 기법 성적 — 수동 청산은 기법의 결과가 아니므로 제외한다.
       if (reason !== 'MANUAL') {
-        const rows = [
+        const rows: TradeOutcome[] = [
           ...outcomes.current,
-          { strategyId, symbol: basket.symbol, win: basket.pnl > 0, pnl: basket.pnl, at: Date.now() },
+          { strategyId, tf: basket.tf, symbol: basket.symbol, win: basket.pnl > 0, pnl: basket.pnl, at: Date.now() },
         ].slice(-MAX_OUTCOMES);
         outcomes.current = rows;
         saveOutcomes(rows);
-        setState((prev) => ({ ...prev, strategyPerf: performance(rows.filter((o) => o.strategyId === strategyRef.current)) }));
+        setState((prev) => ({
+          ...prev,
+          channels: {
+            ...prev.channels,
+            [basket.tf]: {
+              ...prev.channels[basket.tf],
+              perf: performance(rows.filter((o) => o.tf === basket.tf && o.strategyId === activeRef.current[basket.tf])),
+            },
+          },
+        }));
       }
     },
     [onBasketClosed],
@@ -382,30 +447,29 @@ export function useEngine(
   const closeBasket = useCallback(
     async (basket: Basket, reason: HistoryEntry['reason']) => {
       const s = settingsRef.current;
-      const strategyId = basketStrategyRef.current[basket.symbol] ?? strategyRef.current;
-      await brokerFor(s).closeSymbol(basket.brokerSymbol);
-      recordClose(basket, reason, strategyId);
-      delete peaksRef.current[basket.symbol];
-      delete basketCfgRef.current[basket.symbol];
-      delete basketStrategyRef.current[basket.symbol];
+      const strategyId = basketStrategyRef.current[basket.id] ?? basket.strategyId ?? activeRef.current[basket.tf];
+      await brokerFor(s).closePositions(basket.legs.map((l) => l.id));
+      recordClose(basket, reason, strategyId as StrategyId);
+      delete peaksRef.current[basket.id];
+      delete basketCfgRef.current[basket.id];
+      delete basketStrategyRef.current[basket.id];
       savePeaks(peaksRef.current);
       const why =
         reason === 'TP'
           ? `기법 익절선 도달 (${basket.tpUsd.toFixed(2)} USD)`
           : reason === 'TRAIL'
-            ? `최고 수익 대비 되돌림 (최고 ${basket.peakPnl.toFixed(2)} → ${basket.pnl.toFixed(2)} USD)`
+            ? `수익 확정 (${basket.armed ? `최고 ${basket.peakPnl.toFixed(2)} → ` : ''}${basket.pnl.toFixed(2)} USD)`
             : reason === 'MOMENTUM'
               ? '모멘텀 꺾임'
               : reason === 'SL'
                 ? '손절 한도 도달'
                 : '수동 청산';
-      log('trade', `${SYMBOLS[basket.symbol].name} 전량 일괄 청산 · ${why} (${basket.pnl.toFixed(2)} USD)`);
+      log('trade', `${SYMBOLS[basket.symbol].name} ${basket.tf === '1m' ? '1분봉' : '5분봉'} 묶음 ${basket.legs.length}단 일괄 청산 · ${why}`);
     },
-    // 표시 문구는 순수 문자열이므로 의존성에서 제외
     [log, recordClose],
   );
 
-  /** 1분봉 + 5분봉 동시 조회 · 활성 기법 신호 계산 */
+  /** 1분봉 + 5분봉 동시 조회 · 두 채널의 신호를 각자의 분봉 지표로 계산 */
   const loadMtf = useCallback(
     async (key: SymbolKey, force = false) => {
       const s = settingsRef.current;
@@ -413,58 +477,65 @@ export function useEngine(
       const isVirtual = s.mode === 'virtual';
       const ttl = isVirtual ? 0 : 15000;
       if (!force && Date.now() - last < ttl) {
-        const ind = mtfRef.current[key];
-        if (!ind) return null;
-        const idx = ind.n >= 2 ? ind.n - 2 : -1;
-        return idx >= 0 ? signalAt(strategyRef.current, ind, idx) : null;
+        return seriesRef.current[key] ?? null;
       }
       candleSeen.current[key] = Date.now();
       try {
         const broker = brokerFor(s);
-        const { m1, m5 } = await broker.mtf(brokerSymbols[key], 240, 120);
-        if (m1.length < 60 || m5.length < 30) {
+        const { m1, m5 } = await broker.mtf(brokerSymbols[key], 400, 240);
+        if (m1.length < 60 || m5.length < 40) {
           setState((prev) => ({ ...prev, feedIssues: { ...prev.feedIssues, [key]: '1분봉·5분봉 데이터가 부족합니다.' } }));
           return null;
         }
-        const ind = buildMtf(m1, m5);
-        mtfRef.current[key] = ind;
+        const series = { '1m': buildTf(m1, '1m'), '5m': buildTf(m5, '5m') } as Record<Timeframe, TfIndicators>;
+        seriesRef.current[key] = series;
         candlesRef.current[key] = m5;
         candles1mRef.current[key] = m1;
-        const idx = m1.length - 2;
-        const detail = signalAt(strategyRef.current, ind, idx);
-        const atr1 = ind.m1.atr[idx];
-        const close = ind.m1.close[idx];
-        if (Number.isFinite(atr1)) {
-          indicatorsRef.current[key] = {
-            bbMid: ind.m1.bbMid[idx],
-            bbUpper: ind.m1.bbUpper[idx],
-            bbLower: ind.m1.bbLower[idx],
-            rsi: ind.m1.rsi[idx],
-            atr: atr1,
-            close,
+        const nextChannels = { ...state.channels };
+        void nextChannels;
+        setState((prev) => {
+          const channels = { ...prev.channels };
+          const tfSignals = { ...prev.tfSignals };
+          for (const tf of TIMEFRAMES) {
+            const def = STRATEGY_BY_ID[activeRef.current[tf]];
+            const ind = series[tf];
+            const idx = ind.n - 2;
+            const detail = idx >= 0 ? signalAt(def, ind, idx) : { side: null, trend: 'flat' as const, trigger: false };
+            const atr = ind.atr[idx];
+            const close = ind.close[idx];
+            const indicators = { ...prev.channels[tf].indicators };
+            if (Number.isFinite(atr)) {
+              indicators[key] = {
+                bbMid: ind.bbMid[idx],
+                bbUpper: ind.bbUpper[idx],
+                bbLower: ind.bbLower[idx],
+                rsi: ind.rsi[idx],
+                atr,
+                close,
+              };
+            }
+            channels[tf] = {
+              ...prev.channels[tf],
+              signals: { ...prev.channels[tf].signals, [key]: detail.side },
+              indicators,
+              waitNotes: {
+                ...prev.channels[tf].waitNotes,
+                [key]: detail.side ? '진입 신호' : detail.trend !== 'flat' ? '진입 자리 대기' : '추세 확인 중',
+              },
+            };
+            tfSignals[key] = { ...(tfSignals[key] ?? { '1m': null, '5m': null }), [tf]: detail.side };
+          }
+          return {
+            ...prev,
+            candles: { ...prev.candles, [key]: m5 },
+            candles1m: { ...prev.candles1m, [key]: m1 },
+            channels,
+            tfSignals,
+            feedIssues: { ...prev.feedIssues, [key]: undefined },
           };
-        }
-        if (detail.side) signalSideRef.current[key] = detail.side;
-        else delete signalSideRef.current[key];
-        if (Number.isFinite(close)) priceRef.current[key] = close;
-        setState((prev) => ({
-          ...prev,
-          candles: { ...prev.candles, [key]: m5 },
-          candles1m: { ...prev.candles1m, [key]: m1 },
-          indicators: { ...prev.indicators, [key]: indicatorsRef.current[key] as Indicators },
-          signals: { ...prev.signals, [key]: detail.side },
-          tfSignals: { ...prev.tfSignals, [key]: { m1: detail.side, m5: detail.trend } },
-          waitNotes: {
-            ...prev.waitNotes,
-            [key]: detail.side
-              ? '진입 신호'
-              : detail.trend === 'up' || detail.trend === 'down'
-                ? '1분봉 트리거 대기'
-                : '5분봉 방향 확인 중',
-          },
-          feedIssues: { ...prev.feedIssues, [key]: undefined },
-        }));
-        return detail;
+        });
+        if (Number.isFinite(series['1m'].close[series['1m'].n - 2])) priceRef.current[key] = series['1m'].close[series['1m'].n - 2];
+        return series;
       } catch (e) {
         const msg = errText(e);
         if (Date.now() - (lastCandleErr.current[key] ?? 0) > 300000) {
@@ -475,49 +546,54 @@ export function useEngine(
         return null;
       }
     },
-    [brokerSymbols, log],
+    [brokerSymbols, log, state.channels],
   );
 
-  /** 기법 풀 실시간 점수 — 최근 1분봉으로 각 기법을 다시 돌려 순위를 낸다. */
+  /** 채널별 기법 풀 점수 — 그 채널 분봉의 최근 캔들로 각 기법을 다시 돌린다. */
   const scorePool = useCallback(() => {
-    const frames = [];
+    const framesByTf: Record<Timeframe, { symbol: SymbolKey; m1: Candle[]; m5: Candle[]; spread: number }[]> = { '1m': [], '5m': [] };
     for (const key of enabledKeys) {
-      if (!mtfRef.current[key]) continue;
       const m1 = candles1mRef.current[key];
       const m5 = candlesRef.current[key];
-      if (!m1 || !m5 || m1.length < 120 || m5.length < 40) continue;
+      if (!m1 || !m5 || m1.length < 120 || m5.length < 60) continue;
       const quote = quotesRef.current[key];
       const spread = quote?.spread ?? spreadFor(key, brokerSymbols[key]);
-      frames.push({ symbol: key, m1: m1.slice(-SCORE_WINDOW_M1), m5, spread });
+      framesByTf['1m'].push({ symbol: key, m1: m1.slice(-SCORE_BARS['1m']), m5, spread });
+      framesByTf['5m'].push({ symbol: key, m1: m1.slice(0, 10), m5: m5.slice(-SCORE_BARS['5m']), spread });
     }
-    if (frames.length === 0) return;
-    try {
-      const scores = evaluatePool(frames, { warmup: 60 });
-      scoresRef.current = scores;
-      setState((prev) => ({ ...prev, strategyScores: scores }));
-    } catch {
-      /* 점수 계산 실패는 매매를 막지 않는다 */
+    for (const tf of TIMEFRAMES) {
+      if (framesByTf[tf].length === 0) continue;
+      try {
+        const scores = evaluatePool(framesByTf[tf], tf, { warmup: 60, mode: 'wave' });
+        scoresRef.current[tf] = scores;
+        setState((prev) => ({ ...prev, channels: { ...prev.channels, [tf]: { ...prev.channels[tf], scores } } }));
+      } catch {
+        /* 점수 계산 실패는 매매를 막지 않는다 */
+      }
     }
   }, [brokerSymbols, enabledKeys]);
 
-  /** 청산 직후 승률 판정 → 필요하면 즉시 고승률 기법으로 교체 */
-  const checkAutoSwitch = useCallback(() => {
-    const activeId = strategyRef.current;
-    const rows = outcomes.current.filter((o) => o.strategyId === activeId);
-    const judgement = judgePerformance(rows, DEFAULT_POLICY);
-    if (!judgement.shouldSwitch) return;
-    if (!canSwitch(store.current.lastSwitchAt, Date.now(), DEFAULT_POLICY)) {
-      log('warn', `승률 저하 감지(${judgement.reason}) — 쿨다운 중이라 잠시 뒤 다시 판정합니다.`);
-      return;
-    }
-    const pick = pickReplacement(scoresRef.current, activeId, DEFAULT_POLICY);
-    if (!pick) {
-      log('warn', `승률 저하 감지(${judgement.reason}) — 더 높은 점수의 대기 기법이 없어 유지합니다.`);
-      return;
-    }
-    const challenger = scoresRef.current.find((s) => s.id === pick.id);
-    applySwitch(pick.id, judgement.reason, 'auto', challenger);
-  }, [applySwitch, log]);
+  /** 청산 직후 채널 승률 판정 → 필요하면 같은 채널의 고승률 기법으로 교체 */
+  const checkAutoSwitch = useCallback(
+    (tf: Timeframe) => {
+      const activeId = activeRef.current[tf];
+      const rows = outcomes.current.filter((o) => o.tf === tf && o.strategyId === activeId);
+      const judgement = judgePerformance(rows, DEFAULT_POLICY);
+      if (!judgement.shouldSwitch) return;
+      if (!canSwitch(store.current[tf].lastSwitchAt, Date.now(), DEFAULT_POLICY)) {
+        log('warn', `${tf} 승률 저하 감지(${judgement.reason}) — 쿨다운 중이라 잠시 뒤 다시 판정합니다.`);
+        return;
+      }
+      const pick = pickReplacement(scoresRef.current[tf], activeId, DEFAULT_POLICY);
+      if (!pick) {
+        log('warn', `${tf} 승률 저하 감지(${judgement.reason}) — 더 높은 점수의 대기 기법이 없어 유지합니다.`);
+        return;
+      }
+      const challenger = scoresRef.current[tf].find((s) => s.id === pick.id);
+      applySwitch(tf, pick.id, judgement.reason, 'auto', challenger);
+    },
+    [applySwitch, log],
+  );
 
   /** 한 번 동기화 + 자동매매 판단 */
   const tick = useCallback(async () => {
@@ -549,14 +625,7 @@ export function useEngine(
               symbol,
             );
             if (q.ask > 0 && q.bid > 0) {
-              quoteUpdates[key] = {
-                symbol,
-                bid: q.bid,
-                ask: q.ask,
-                spread: Number((q.ask - q.bid).toFixed(6)),
-                at: Date.now(),
-                source: 'live',
-              };
+              quoteUpdates[key] = { symbol, bid: q.bid, ask: q.ask, spread: Number((q.ask - q.bid).toFixed(6)), at: Date.now(), source: 'live' };
             }
           } catch {
             /* 스프레드 표시만 건너뛴다 */
@@ -566,7 +635,6 @@ export function useEngine(
           quoteUpdates[key] = { symbol, bid: 0, ask: 0, spread, at: Date.now(), source: 'preset' };
         }
       }
-
       if (Object.keys(quoteUpdates).length > 0) quotesRef.current = { ...quotesRef.current, ...quoteUpdates };
 
       const needKeys = new Set<SymbolKey>(enabledKeys);
@@ -575,26 +643,40 @@ export function useEngine(
           if (brokerSymbols[k] === p.symbol) needKeys.add(k);
         });
       }
-      const freshSignals: Partial<Record<SymbolKey, SignalDetail | null>> = {};
-      for (const key of needKeys) freshSignals[key] = await loadMtf(key);
+      for (const key of needKeys) await loadMtf(key);
 
-      const atrs: Partial<Record<SymbolKey, number>> = {};
-      (Object.keys(indicatorsRef.current) as SymbolKey[]).forEach((k) => {
-        const ind = indicatorsRef.current[k];
-        if (ind) atrs[k] = ind.atr;
-      });
+      // 두 채널의 ATR·스프레드를 묶음 키(${symbol}:${tf})로 넘긴다.
+      const atrs: Record<string, number> = {};
+      const spreads: Record<string, number> = {};
+      for (const key of needKeys) {
+        const series = seriesRef.current[key];
+        const quote = quotesRef.current[key];
+        const spread = quote?.spread ?? spreadFor(key, brokerSymbols[key]);
+        for (const tf of TIMEFRAMES) {
+          const atr = series?.[tf]?.atr[series[tf].n - 2];
+          if (Number.isFinite(atr)) atrs[`${key}:${tf}`] = atr as number;
+          spreads[`${key}:${tf}`] = spread;
+        }
+      }
 
-      const baskets = buildBaskets(enabledKeys, account.positions, brokerSymbols, {
-        equity: account.equity,
-        atrs,
-        peaks: peaksRef.current,
-        leverage: account.leverage,
-        trail: cfgOf(strategyRef.current),
-        plans: basketCfgRef.current,
-      });
+      const baskets = buildBaskets(
+        enabledKeys,
+        account.positions,
+        brokerSymbols,
+        {
+          equity: account.equity,
+          atrs,
+          peaks: peaksRef.current as Record<string, number>,
+          leverage: account.leverage,
+          trail: cfgOf(activeRef.current['1m']),
+          plans: basketCfgRef.current as Record<string, TrailingConfig>,
+          strategies: basketStrategyRef.current as Record<string, string>,
+        },
+        (p) => channelOfPosition(p.comment),
+      );
 
-      const nextPeaks: Partial<Record<SymbolKey, number>> = {};
-      for (const basket of baskets) nextPeaks[basket.symbol] = basket.peakPnl;
+      const nextPeaks: Partial<Record<string, number>> = {};
+      for (const basket of baskets) nextPeaks[basket.id] = basket.peakPnl;
       peaksRef.current = nextPeaks;
       savePeaks(nextPeaks);
 
@@ -609,27 +691,26 @@ export function useEngine(
       }));
 
       if (s.autoTrade) {
-        let closedThisTick = false;
-        for (const basket of baskets) {
-          const momentum = momentumBreak(candles1mRef.current[basket.symbol] ?? [], basket.side);
+        const switched = new Set<Timeframe>();
+        for (const basket of [...baskets]) {
+          const candles = basket.tf === '1m' ? candles1mRef.current[basket.symbol] : candlesRef.current[basket.symbol];
+          const momentum = momentumBreak(candles ?? [], basket.side);
           const action = basketAction(basket, momentum);
           if (!action) continue;
           try {
             await closeBasket(basket, action);
-            closedThisTick = true;
+            switched.add(basket.tf);
           } catch (e) {
-            log('error', `${SYMBOLS[basket.symbol].name} 청산 실패 — ${errText(e)}`);
+            log('error', `${SYMBOLS[basket.symbol].name} ${basket.tf} 청산 실패 — ${errText(e)}`);
           }
         }
-        if (closedThisTick) {
-          // 청산이 끝나면 최신 점수로 승률을 다시 판정한다.
+        if (switched.size > 0) {
           scorePool();
-          checkAutoSwitch();
+          switched.forEach((tf) => checkAutoSwitch(tf));
           return;
         }
       }
 
-      // 기법 풀 점수는 30초에 한 번만 다시 계산한다.
       if (Date.now() - lastScoreAt.current > 30000) {
         lastScoreAt.current = Date.now();
         scorePool();
@@ -637,36 +718,39 @@ export function useEngine(
 
       if (!s.autoTrade) return;
 
-      // 연속 추가 진입은 설정에서 켰을 때만 (v1.0.5 기본 꺼짐 — 기법 성적을 흐리지 않게)
+      // ── 다수 포지션 연속 진입 (기본 켜짐 · 개수 상한 없음, 가용 마진 한도) ──
       if (s.stacking) {
         for (const basket of baskets) {
-          const price = basket.legs[basket.legs.length - 1]?.currentPrice ?? 0;
-          const ind = indicatorsRef.current[basket.symbol];
-          if (!ind || price <= 0) continue;
-          const quote = quotesRef.current[basket.symbol];
-          const spread = quote?.spread ?? spreadFor(basket.symbol, basket.brokerSymbol);
-          // 추가 간격은 스프레드보다 좁아지지 않게 — 0.2 ATR 이 스프레드보다 작으면 벌어진다.
-          const gapAtr = Math.max(ADD_ATR * ind.atr, spread * 1.5);
+          const series = seriesRef.current[basket.symbol]?.[basket.tf];
+          const atr = series?.atr[series.n - 2];
+          if (!atr || !(atr > 0)) continue;
+          const last = basket.legs[basket.legs.length - 1];
+          const price = last?.currentPrice ?? 0;
+          if (!(price > 0)) continue;
+          const def = STRATEGY_BY_ID[basketStrategyRef.current[basket.id] ?? activeRef.current[basket.tf]];
+          const spread = spreads[`${basket.symbol}:${basket.tf}`] ?? spreadFor(basket.symbol, basket.brokerSymbol);
+          // 추가 간격 = max(기법 간격 × ATR, 스프레드 × 하한배수) — 비용보다 좁게 쌓지 않는다.
+          const gap = Math.max(def.params.stackStepAtr * atr, spread * def.params.stackSpreadMult, ADD_ATR * atr * 0.5);
+          const moved = Math.abs(price - (last?.openPrice ?? price)) >= gap - 1e-9;
           const affordable = canAffordLeg(basket.symbol, price, account.freeMargin, account.leverage);
-          const moved = Math.abs(price - (basket.legs[basket.legs.length - 1]?.openPrice ?? price)) >= gapAtr - 1e-9;
-          if (!moved || !affordable) {
-            if (!affordable) warnNoMargin(basket.symbol, `${SYMBOLS[basket.symbol].name} 가용 증거금 부족 — 추가 진입을 건너뜁니다.`);
+          if (!moved) continue;
+          if (!affordable) {
+            warnNoMargin(basket.id, `${SYMBOLS[basket.symbol].name} ${basket.tf} 가용 증거금 부족 — 추가 진입을 건너뜁니다.`);
             continue;
           }
-          const lastOpen = basket.legs[basket.legs.length - 1]?.openPrice ?? price;
-          const favorable = basket.side === 'long' ? price > lastOpen : price < lastOpen;
           const base = dynamicBaseLot(basket.symbol, price, account.equity, account.leverage);
-          const wanted = lotFromBase(basket.symbol, base, basket.legs.length);
+          const wanted = lotFromBase(basket.symbol, base, 0);
           const nextLot = capLotByMargin(basket.symbol, price, wanted, account.freeMargin, account.leverage);
           if (!(nextLot > 0)) {
-            warnNoMargin(basket.symbol, `${SYMBOLS[basket.symbol].name} 가용 증거금 부족 — 추가 진입을 건너뜁니다.`);
+            warnNoMargin(basket.id, `${SYMBOLS[basket.symbol].name} ${basket.tf} 가용 증거금 부족 — 추가 진입을 건너뜁니다.`);
             continue;
           }
+          const favorable = basket.side === 'long' ? price > (last?.openPrice ?? price) : price < (last?.openPrice ?? price);
           try {
-            await broker.open(basket.brokerSymbol, basket.side, nextLot, 'FXS add');
+            await broker.open(basket.brokerSymbol, basket.side, nextLot, `FXS ${basket.tf}`);
             log(
               'trade',
-              `${SYMBOLS[basket.symbol].name} ${basket.legs.length + 1}단 추가 진입 · ${nextLot}랏 (${favorable ? '순행 피라미딩' : '역행 물타기'})`,
+              `${SYMBOLS[basket.symbol].name} ${basket.tf} ${basket.legs.length + 1}단 추가 진입 · ${nextLot}랏 (${favorable ? '순행 피라미딩' : '역행 물타기'})`,
             );
           } catch (e) {
             log('error', `${SYMBOLS[basket.symbol].name} 추가 진입 실패 — ${errText(e)}`);
@@ -674,50 +758,55 @@ export function useEngine(
         }
       }
 
-      // 비어 있는 종목은 활성 기법 신호로 진입
-      const activeDef = STRATEGY_BY_ID[strategyRef.current];
-      const openSymbols = new Set(baskets.map((b) => b.symbol));
+      // ── 채널별 첫 진입 — 각 분봉의 기법이 진입 자리를 만들면 다른 분봉을 기다리지 않는다 ──
+      const openKeys = new Set(baskets.map((b) => b.id));
       const notes: Partial<Record<SymbolKey, string>> = {};
-      for (const key of enabledKeys) {
-        if (openSymbols.has(key) || startingBaskets.current.has(key)) continue;
-        const sig = freshSignals[key];
-        if (!sig || !sig.side) {
-          notes[key] = sig?.trend === 'up' || sig?.trend === 'down' ? '1분봉 트리거 대기' : '5분봉 방향 확인 중';
-          continue;
-        }
-        const ind = indicatorsRef.current[key];
-        const spread = quotesRef.current[key]?.spread ?? spreadFor(key, brokerSymbols[key]);
-        if (!ind || !(ind.atr > 0)) {
-          notes[key] = '지표 계산 대기';
-          continue;
-        }
-        const ratio = spread > 0 ? ind.atr / spread : 99;
-        if (ratio < activeDef.params.minAtrSpread) {
-          notes[key] = `변동성 부족 (ATR ${ratio.toFixed(1)}× 스프레드 < 기준 ${activeDef.params.minAtrSpread}×)`;
-          continue;
-        }
-        const refPrice = freshSignals[key]?.side ? ind.close : priceRef.current[key] ?? 0;
-        if (!(refPrice > 0)) continue;
-        const wanted = lotFromBase(key, dynamicBaseLot(key, refPrice, account.equity, account.leverage), 0);
-        const volume = capLotByMargin(key, refPrice, wanted, account.freeMargin, account.leverage);
-        if (!(volume > 0)) {
-          warnNoMargin(key, `${SYMBOLS[key].name} 가용 증거금 부족 — 진입을 건너뜁니다.`);
-          continue;
-        }
-        startingBaskets.current.add(key);
-        try {
-          await broker.open(brokerSymbols[key], sig.side, volume, `FXS ${activeDef.id}`);
-          peaksRef.current[key] = 0;
-          basketCfgRef.current[key] = cfgOf(strategyRef.current);
-          basketStrategyRef.current[key] = strategyRef.current;
-          log(
-            'trade',
-            `${SYMBOLS[key].name} ${sig.side === 'long' ? '매수' : '매도'} 진입 · ${volume}랏 · ${activeDef.short} (5분봉 ${sig.trend === 'up' ? '상승' : sig.trend === 'down' ? '하락' : '중립'} · 1분봉 트리거)`,
-          );
-        } catch (e) {
-          log('error', `${SYMBOLS[key].name} 진입 실패 — ${errText(e)}`);
-        } finally {
-          window.setTimeout(() => startingBaskets.current.delete(key), 3500);
+      for (const tf of TIMEFRAMES) {
+        const def = STRATEGY_BY_ID[activeRef.current[tf]];
+        const seriesMap = seriesRef.current;
+        for (const key of enabledKeys) {
+          const id = `${key}:${tf}`;
+          if (openKeys.has(id) || startingBaskets.current.has(id)) continue;
+          const ind = seriesMap[key]?.[tf];
+          if (!ind) continue;
+          const idx = ind.n - 2;
+          if (idx < 0) continue;
+          const sig = signalAt(def, ind, idx);
+          if (!sig.side) {
+            if (tf === '1m') notes[key] = sig.trend !== 'flat' ? '진입 자리 대기' : '추세 확인 중';
+            continue;
+          }
+          const atr = ind.atr[idx];
+          const spread = spreads[id] ?? spreadFor(key, brokerSymbols[key]);
+          if (!(atr > 0)) continue;
+          const ratio = spread > 0 ? atr / spread : 99;
+          if (ratio < def.params.minAtrSpread) {
+            notes[key] = `변동성 부족 (ATR ${ratio.toFixed(1)}× 스프레드 < 기준 ${def.params.minAtrSpread}×)`;
+            continue;
+          }
+          const price = ind.close[idx];
+          if (!(price > 0)) continue;
+          const wanted = lotFromBase(key, dynamicBaseLot(key, price, account.equity, account.leverage), 0);
+          const volume = capLotByMargin(key, price, wanted, account.freeMargin, account.leverage);
+          if (!(volume > 0)) {
+            warnNoMargin(id, `${SYMBOLS[key].name} 가용 증거금 부족 — ${tf} 진입을 건너뜁니다.`);
+            continue;
+          }
+          startingBaskets.current.add(id);
+          try {
+            await broker.open(brokerSymbols[key], sig.side, volume, `FXS ${tf}`);
+            peaksRef.current[id] = 0;
+            basketCfgRef.current[id] = cfgOf(activeRef.current[tf]);
+            basketStrategyRef.current[id] = activeRef.current[tf];
+            log(
+              'trade',
+              `${SYMBOLS[key].name} ${tf === '1m' ? '1분봉' : '5분봉'} ${sig.side === 'long' ? '매수' : '매도'} 진입 · ${volume}랏 · ${def.short} (${tf} 신호)`,
+            );
+          } catch (e) {
+            log('error', `${SYMBOLS[key].name} ${tf} 진입 실패 — ${errText(e)}`);
+          } finally {
+            window.setTimeout(() => startingBaskets.current.delete(id), 3500);
+          }
         }
       }
       if (Object.keys(notes).length > 0) setState((prev) => ({ ...prev, waitNotes: notes }));
@@ -726,16 +815,7 @@ export function useEngine(
     } finally {
       inFlight.current = false;
     }
-  }, [
-    brokerSymbols,
-    checkAutoSwitch,
-    closeBasket,
-    enabledKeys,
-    loadMtf,
-    log,
-    scorePool,
-    warnNoMargin,
-  ]);
+  }, [brokerSymbols, checkAutoSwitch, closeBasket, enabledKeys, loadMtf, log, scorePool, warnNoMargin]);
 
   useEffect(() => {
     const s = settingsRef.current;
@@ -765,7 +845,7 @@ export function useEngine(
         try {
           await closeBasket(basket, 'MANUAL');
         } catch (e) {
-          log('error', `${SYMBOLS[basket.symbol].name} 청산 실패 — ${errText(e)}`);
+          log('error', `${SYMBOLS[basket.symbol].name} ${basket.tf} 청산 실패 — ${errText(e)}`);
         }
       }
       peaksRef.current = {};
@@ -793,7 +873,7 @@ export function useEngine(
         await closeBasket(basket, 'MANUAL');
         await tick();
       } catch (e) {
-        log('error', `${SYMBOLS[basket.symbol].name} 청산 실패 — ${errText(e)}`);
+        log('error', `${SYMBOLS[basket.symbol].name} ${basket.tf} 청산 실패 — ${errText(e)}`);
       }
     },
     [closeBasket, log, tick],
@@ -819,6 +899,8 @@ export function useEngine(
     return out;
   }, [state.baskets, state.candles1m, state.account]);
 
+  const channelStrategy = useCallback((tf: Timeframe) => strategyFor(tf, activeRef.current[tf]), []);
+
   return {
     state,
     tick,
@@ -831,10 +913,9 @@ export function useEngine(
     resolved,
     enabledKeys,
     baseLots,
-    m5TrendOf: (key: SymbolKey) => {
-      const ind = mtfRef.current[key];
-      if (!ind) return 'flat' as const;
-      return m5Trend(ind, ind.n - 2);
-    },
+    channelStrategy,
+    activeIds: { '1m': state.channels['1m'].strategy, '5m': state.channels['5m'].strategy } as Record<Timeframe, StrategyId>,
   };
 }
+
+export { tfOf };

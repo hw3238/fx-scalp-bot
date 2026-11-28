@@ -252,8 +252,8 @@ export function Settings({ settings, onChange, engine, history, logs, notify, on
           </div>
           <div className="row">
             <div className="row-main">
-              <b>연속 추가 진입</b>
-              <span>기본 꺼짐 — 켜면 0.2 ATR(최소 스프레드 1.5배)마다 같은 방향으로 한 단씩 더 들어갑니다</span>
+              <b>다수 포지션 연속 진입</b>
+              <span>기본 켜짐 — 가격이 간격(기법 ATR 배수, 최소 스프레드 2배)만큼 움직일 때마다 한 단씩 더 들어갑니다(개수 제한 없음)</span>
             </div>
             <button
               className="switch"
@@ -268,7 +268,7 @@ export function Settings({ settings, onChange, engine, history, logs, notify, on
             </button>
           </div>
           <div className="hint">
-            v1.0.5는 기법별 1회 진입이 기본입니다. 연속 추가 진입은 익절·손절 계산을 흐리므로 기법 성적을 볼 때는 끄는 것을 권합니다.
+            v1.0.6은 다수 포지션 연속 진입이 기본입니다. 다리를 쌓을수록 평균 단가가 움직이므로, 합산 수익이 빠른 확정선(quickAtr)이나 추적선에 닿으면 그 자리에서 전량 청산합니다. 가용 증거금이 허용하는 만큼만 쌓습니다.
           </div>
         </div>
 
@@ -407,7 +407,7 @@ export function Settings({ settings, onChange, engine, history, logs, notify, on
         </details>
 
         <div className="inline-note" style={{ marginTop: 20, justifyContent: 'center' }}>
-          스캘프 FX 1.0.5 · MetaApi REST · FxPro-MT5(515860831) · GOLD·BITCOIN 실측 스프레드 · 1분봉·5분봉 멀티타임프레임
+          스캘프 FX 1.0.6 · MetaApi REST · FxPro-MT5(515860831) · GOLD·BITCOIN 실측 스프레드 · 1분봉·5분봉 독립 진입 · 다수 포지션 연속 진입
         </div>
       </div>
     </>

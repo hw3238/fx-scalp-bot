@@ -2,44 +2,64 @@ import type { Candle } from './metaapi';
 import { SYMBOLS, type SymbolKey } from './types';
 
 /**
- * v1.0.5 매매기법 풀 — 1분봉(진입 타점) + 5분봉(방향·변동성 필터) 멀티타임프레임.
+ * v1.0.6 매매기법 풀 — 1분봉 채널과 5분봉 채널을 완전히 분리한다.
  *
- * 각 기법은 "1분봉 마감봉 i"에서 신호를 내고, 같은 기법 안에서 익절(TP)·손절(SL)·시간청산 규칙을 가진다.
- * 백테스트·실시간 승률 평가·자동 교체가 모두 이 한 벌의 규칙을 공유한다(웹과 Android Java 동일 규칙).
+ * v1.0.5 는 5분봉 방향(AND 필터)과 1분봉 트리거가 동시에 맞아야 진입했다.
+ * v1.0.6 은 각 분봉마다 그 분봉 전용 고승률 기법을 따로 돌려, 해당 분봉에서 진입 자리가 나오면
+ * 다른 분봉을 기다리지 않고 바로 진입한다. 청산(익절·손절·본전·추적)도 그 분봉의 ATR로 독립 관리한다.
+ *
+ * 백테스트·실시간 승률 평가·자동 교체·Android 백그라운드 서비스가 모두 이 한 벌의 규칙을 공유한다.
  */
 
+export type Timeframe = '1m' | '5m';
+export const TIMEFRAMES: Timeframe[] = ['1m', '5m'];
+
 export type StrategyId =
-  | 'mtf-ema-pullback'
-  | 'bb-rsi-reversal'
-  | 'momentum-breakout'
-  | 'vwap-reversion'
-  | 'supertrend-scout';
+  | 'm1-vwap-reversion'
+  | 'm1-bb-rsi-reversal'
+  | 'm1-ema-pullback'
+  | 'm1-donchian-breakout'
+  | 'm1-supertrend-flip'
+  | 'm5-ema-pullback'
+  | 'm5-bb-rsi-reversal'
+  | 'm5-donchian-breakout'
+  | 'm5-supertrend-flip'
+  | 'm5-vwap-reversion';
 
 export interface StrategyParams {
-  /** 익절·손절 기준이 되는 ATR 타임프레임 (1m = 빠른 청산, 5m = 스프레드를 이기는 폭) */
-  exitTf: 'm1' | 'm5';
-  /** 익절 = tpAtr × 기준 ATR */
+  /** 익절 = tpAtr × 그 분봉 ATR */
   tpAtr: number;
-  /** 손절 = slAtr × 기준 ATR (최소 스프레드 2배) */
+  /** 손절 = slAtr × 그 분봉 ATR (최소 스프레드 2배) */
   slAtr: number;
-  /** 트레일링 가동선 = armAtr × 기준 ATR 손익 */
+  /** 트레일링 가동선 = armAtr × ATR 손익 */
   armAtr: number;
-  /** 최고 수익 대비 되돌림 = giveBackAtr × 기준 ATR 손익 */
+  /** 최고 수익 대비 되돌림 = giveBackAtr × ATR 손익 */
   giveBackAtr: number;
-  /** 신호가 안 맞으면 이 봉 수 뒤 시간청산 */
+  /** 신호가 안 맞으면 이 봉 수 뒤 시간청산 (그 분봉 기준) */
   maxHoldBars: number;
   /** 변동성이 스프레드의 이 배수 이상일 때만 진입 (스프레드 잠식 방지) */
   minAtrSpread: number;
   /** 청산 후 이 봉 수 동안 재진입 금지 */
   cooldownBars: number;
-  /** 이익이 이만큼(기준 ATR 배수) 나면 손절을 본전(스프레드 포함)으로 옮긴다. 0 = 끔 */
+  /** 이익이 이만큼(ATR 배수) 나면 손절을 본전(스프레드 포함)으로 옮긴다. 0 = 끔 */
   beAtr: number;
   /** 이익이 armAtr을 넘으면 최고가 대비 trailAtr 만큼 따라가는 추적 손절. 0 = 끔 */
   trailAtr: number;
+  /** 다수 포지션 추가 간격 = stackStepAtr × 그 분봉 ATR */
+  stackStepAtr: number;
+  /** 추가 간격 하한 = 왕복 스프레드 × 이 배수 (비용보다 좁으면 쌓지 않는다) */
+  stackSpreadMult: number;
+  /** 다리 1개가 지는 위험 (자본 대비 %) — 개수 제한 없이 마진이 허용하는 만큼 쌓는다 */
+  legRiskPct: number;
+  /** 한 사이클의 합산 손실이 이만큼(자본 대비 %)이면 전량 청산 */
+  maxCycleLossPct: number;
+  /** 사이클 합산 순수익이 이익권에 들어온 뒤 이만큼(ATR) 벌면 즉시 청산 (빠른 회전) */
+  quickTakeAtr: number;
 }
 
 export interface StrategyDef {
   id: StrategyId;
+  tf: Timeframe;
   name: string;
   short: string;
   tagline: string;
@@ -47,46 +67,101 @@ export interface StrategyDef {
 }
 
 /**
- * 다섯 기법. 파라미터는 FxPro 실측 1분봉 백테스트(docs/backtest-report-v1.0.5.md)에서
- * 실제 스프레드를 이기는 쪽으로 잡았다. 순서·채택 여부는 백테스트 결과가 정한다.
+ * 1분봉 전용 풀 — 1분봉만 보고 진입한다(5분봉 방향 필터 없음).
+ * 파라미터는 FxPro 실계좌 1분봉 실측 백테스트(docs/backtest-report-v1.0.6.md)에서 잡았다.
  */
-export const STRATEGIES: StrategyDef[] = [
+export const STRATEGIES_1M: StrategyDef[] = [
   {
-    id: 'mtf-ema-pullback',
-    name: '1m/5m MTF EMA 눌림목',
-    short: 'EMA 눌림목',
-    tagline: '5분봉 추세 방향으로 1분봉 EMA20 눌림 뒤 반등에 진입',
-    params: { exitTf: 'm1', tpAtr: 3.2, slAtr: 1.8, armAtr: 0.5, giveBackAtr: 0.3, maxHoldBars: 60, minAtrSpread: 5, cooldownBars: 8, beAtr: 0.4, trailAtr: 0.5 },
-  },
-  {
-    id: 'bb-rsi-reversal',
-    name: '볼린저(20,2)+RSI 반전',
-    short: '볼린저+RSI 반전',
-    tagline: '1분봉 밴드 이탈 뒤 되돌림, 5분봉 횡보 구간에서만',
-    params: { exitTf: 'm1', tpAtr: 3.2, slAtr: 1.8, armAtr: 0.45, giveBackAtr: 0.28, maxHoldBars: 60, minAtrSpread: 5, cooldownBars: 8, beAtr: 0.4, trailAtr: 0.5 },
-  },
-  {
-    id: 'momentum-breakout',
-    name: '1m Donchian 돌파 모멘텀',
-    short: '돌파 모멘텀',
-    tagline: '1분봉 20봉 고점 돌파 + 5분봉 추세 정렬, 추세를 길게',
-    params: { exitTf: 'm1', tpAtr: 3.2, slAtr: 1.8, armAtr: 0.6, giveBackAtr: 0.4, maxHoldBars: 60, minAtrSpread: 5, cooldownBars: 10, beAtr: 0.6, trailAtr: 0.5 },
-  },
-  {
-    id: 'vwap-reversion',
-    name: '1m VWAP 이격 회귀',
+    id: 'm1-vwap-reversion',
+    tf: '1m',
+    name: '1분봉 VWAP 이격 회귀',
     short: 'VWAP 회귀',
-    tagline: '1분봉이 세션 VWAP에서 1.8σ 벗어나면 평균으로 회귀',
-    params: { exitTf: 'm1', tpAtr: 3.2, slAtr: 1.8, armAtr: 0.4, giveBackAtr: 0.3, maxHoldBars: 60, minAtrSpread: 4, cooldownBars: 8, beAtr: 0.4, trailAtr: 0.5 },
+    tagline: '1분봉이 세션 VWAP에서 1.8σ 벗어나고 RSI가 극단일 때 평균으로 회귀',
+    params: { tpAtr: 3.0, slAtr: 1.5, armAtr: 0.7, giveBackAtr: 0.3, maxHoldBars: 45, minAtrSpread: 4, cooldownBars: 3, beAtr: 0, trailAtr: 0.45, stackStepAtr: 0.5, stackSpreadMult: 2, legRiskPct: 0.25, maxCycleLossPct: 1.0, quickTakeAtr: 2.1 },
   },
   {
-    id: 'supertrend-scout',
-    name: '1m 슈퍼트렌드 전환',
+    id: 'm1-bb-rsi-reversal',
+    tf: '1m',
+    name: '1분봉 볼린저(20,2)+RSI 반전',
+    short: '볼린저+RSI',
+    tagline: '1분봉 밴드 이탈 뒤 안쪽으로 되돌리는 첫 봉에 진입',
+    params: { tpAtr: 2.4, slAtr: 0.8, armAtr: 0.3, giveBackAtr: 0.28, maxHoldBars: 45, minAtrSpread: 8, cooldownBars: 3, beAtr: 0, trailAtr: 0.25, stackStepAtr: 1.4, stackSpreadMult: 2, legRiskPct: 0.25, maxCycleLossPct: 1.0, quickTakeAtr: 1.68 },
+  },
+  {
+    id: 'm1-ema-pullback',
+    tf: '1m',
+    name: '1분봉 EMA20 눌림 반등',
+    short: 'EMA 눌림목',
+    tagline: '1분봉 EMA9>21·EMA20>50 추세에서 EMA20 눌림 뒤 반등 봉에 진입',
+    params: { tpAtr: 3.0, slAtr: 1.5, armAtr: 0.3, giveBackAtr: 0.32, maxHoldBars: 60, minAtrSpread: 6, cooldownBars: 3, beAtr: 0, trailAtr: 0.25, stackStepAtr: 1.4, stackSpreadMult: 2, legRiskPct: 0.25, maxCycleLossPct: 1.0, quickTakeAtr: 2.1 },
+  },
+  {
+    id: 'm1-donchian-breakout',
+    tf: '1m',
+    name: '1분봉 Donchian 돌파',
+    short: '돌파 모멘텀',
+    tagline: '1분봉 20봉 고저 돌파 + EMA 정렬로 추세를 따라간다',
+    params: { tpAtr: 2.0, slAtr: 1.0, armAtr: 0.7, giveBackAtr: 0.4, maxHoldBars: 90, minAtrSpread: 8, cooldownBars: 4, beAtr: 0, trailAtr: 0.45, stackStepAtr: 0.5, stackSpreadMult: 2, legRiskPct: 0.25, maxCycleLossPct: 1.0, quickTakeAtr: 1.4 },
+  },
+  {
+    id: 'm1-supertrend-flip',
+    tf: '1m',
+    name: '1분봉 슈퍼트렌드 전환',
     short: '슈퍼트렌드',
-    tagline: '1분봉 슈퍼트렌드(10,3) 방향 전환 + 5분봉 추세 동의',
-    params: { exitTf: 'm1', tpAtr: 3.2, slAtr: 1.8, armAtr: 0.5, giveBackAtr: 0.32, maxHoldBars: 120, minAtrSpread: 5, cooldownBars: 10, beAtr: 0.6, trailAtr: 0.5 },
+    tagline: '1분봉 슈퍼트렌드(10,3)가 방향을 바꾸는 첫 봉에 진입',
+    params: { tpAtr: 3.0, slAtr: 1.5, armAtr: 0.5, giveBackAtr: 0.35, maxHoldBars: 120, minAtrSpread: 8, cooldownBars: 4, beAtr: 0, trailAtr: 0.3, stackStepAtr: 0.9, stackSpreadMult: 2, legRiskPct: 0.25, maxCycleLossPct: 1.0, quickTakeAtr: 2.1 },
   },
 ];
+
+/**
+ * 5분봉 전용 풀 — 5분봉만 보고 진입한다. 1분봉 트리거를 기다리지 않는다.
+ * 5분봉 ATR이 1분봉의 3~5배라 손절·익절 폭과 보유 봉 수가 다르다.
+ */
+export const STRATEGIES_5M: StrategyDef[] = [
+  {
+    id: 'm5-ema-pullback',
+    tf: '5m',
+    name: '5분봉 EMA20 눌림 반등',
+    short: 'EMA 눌림목',
+    tagline: '5분봉 EMA9>21·EMA20>50 추세에서 EMA20 눌림 뒤 반등 봉에 진입',
+    params: { tpAtr: 2.0, slAtr: 1.0, armAtr: 0.7, giveBackAtr: 0.32, maxHoldBars: 24, minAtrSpread: 8, cooldownBars: 1, beAtr: 0, trailAtr: 0.45, stackStepAtr: 0.5, stackSpreadMult: 2, legRiskPct: 0.25, maxCycleLossPct: 1.0, quickTakeAtr: 1.4 },
+  },
+  {
+    id: 'm5-bb-rsi-reversal',
+    tf: '5m',
+    name: '5분봉 볼린저(20,2)+RSI 반전',
+    short: '볼린저+RSI',
+    tagline: '5분봉 밴드 이탈 뒤 안쪽으로 되돌리는 첫 봉에 진입',
+    params: { tpAtr: 1.2, slAtr: 1.5, armAtr: 0.5, giveBackAtr: 0.28, maxHoldBars: 24, minAtrSpread: 8, cooldownBars: 1, beAtr: 0, trailAtr: 0.3, stackStepAtr: 0.5, stackSpreadMult: 2, legRiskPct: 0.25, maxCycleLossPct: 1.0, quickTakeAtr: 0.84 },
+  },
+  {
+    id: 'm5-donchian-breakout',
+    tf: '5m',
+    name: '5분봉 Donchian 돌파',
+    short: '돌파 모멘텀',
+    tagline: '5분봉 20봉 고저 돌파 + EMA 정렬로 추세를 따라간다',
+    params: { tpAtr: 3.0, slAtr: 1.5, armAtr: 0.3, giveBackAtr: 0.4, maxHoldBars: 48, minAtrSpread: 8, cooldownBars: 1, beAtr: 0, trailAtr: 0.25, stackStepAtr: 0.5, stackSpreadMult: 2, legRiskPct: 0.25, maxCycleLossPct: 1.0, quickTakeAtr: 2.1 },
+  },
+  {
+    id: 'm5-supertrend-flip',
+    tf: '5m',
+    name: '5분봉 슈퍼트렌드 전환',
+    short: '슈퍼트렌드',
+    tagline: '5분봉 슈퍼트렌드(10,3)가 방향을 바꾸는 첫 봉에 진입',
+    params: { tpAtr: 3.0, slAtr: 1.5, armAtr: 0.3, giveBackAtr: 0.35, maxHoldBars: 48, minAtrSpread: 8, cooldownBars: 1, beAtr: 0, trailAtr: 0.25, stackStepAtr: 1.4, stackSpreadMult: 2, legRiskPct: 0.25, maxCycleLossPct: 1.0, quickTakeAtr: 2.1 },
+  },
+  {
+    id: 'm5-vwap-reversion',
+    tf: '5m',
+    name: '5분봉 VWAP 이격 회귀',
+    short: 'VWAP 회귀',
+    tagline: '5분봉이 세션 VWAP에서 1.8σ 벗어나고 RSI가 극단일 때 평균으로 회귀',
+    params: { tpAtr: 1.2, slAtr: 1.5, armAtr: 0.7, giveBackAtr: 0.3, maxHoldBars: 24, minAtrSpread: 8, cooldownBars: 1, beAtr: 0, trailAtr: 0.45, stackStepAtr: 0.9, stackSpreadMult: 2, legRiskPct: 0.25, maxCycleLossPct: 1.0, quickTakeAtr: 0.84 },
+  },
+];
+
+export const POOLS: Record<Timeframe, StrategyDef[]> = { '1m': STRATEGIES_1M, '5m': STRATEGIES_5M };
+export const STRATEGIES: StrategyDef[] = [...STRATEGIES_1M, ...STRATEGIES_5M];
 
 export const STRATEGY_BY_ID: Record<StrategyId, StrategyDef> = Object.fromEntries(
   STRATEGIES.map((s) => [s.id, s]),
@@ -94,6 +169,15 @@ export const STRATEGY_BY_ID: Record<StrategyId, StrategyDef> = Object.fromEntrie
 
 export const isStrategyId = (v: unknown): v is StrategyId =>
   typeof v === 'string' && STRATEGIES.some((s) => s.id === v);
+
+export const poolOf = (tf: Timeframe): StrategyDef[] => POOLS[tf];
+
+export const strategyFor = (tf: Timeframe, id: unknown): StrategyDef => {
+  const pool = POOLS[tf];
+  return pool.find((s) => s.id === id) ?? pool[0];
+};
+
+export const tfOf = (id: string): Timeframe => (id.startsWith('m5-') ? '5m' : '1m');
 
 // ── 지표 ──────────────────────────────────────────────────────────────
 
@@ -277,236 +361,189 @@ export function supertrendSeries(
   return { dir, flip };
 }
 
-// ── 멀티타임프레임 정렬 ────────────────────────────────────────────────
+// ── 한 타임프레임의 지표 묶음 ──────────────────────────────────────────
 
-export interface MtfIndicators {
+export interface TfIndicators {
+  tf: Timeframe;
   n: number;
-  m1: {
-    open: number[];
-    close: number[];
-    high: number[];
-    low: number[];
-    ema20: number[];
-    ema50: number[];
-    rsi: number[];
-    bbMid: number[];
-    bbUpper: number[];
-    bbLower: number[];
-    atr: number[];
-    vwap: number[];
-    vwapSd: number[];
-    dcUpper: number[];
-    dcLower: number[];
-    stDir: number[];
-    stFlip: number[];
-  };
-  m5: {
-    n: number;
-    close: number[];
-    ema9: number[];
-    ema21: number[];
-    ema50: number[];
-    atr: number[];
-    rsi: number[];
-    dcUpper: number[];
-    dcLower: number[];
-  };
-  /** 각 1분봉 시점에 "완전히 마감된" 마지막 5분봉 인덱스 (−1 = 없음) */
-  m5At: number[];
+  open: number[];
+  close: number[];
+  high: number[];
+  low: number[];
+  ema9: number[];
+  ema20: number[];
+  ema21: number[];
+  ema50: number[];
+  ema200: number[];
+  rsi: number[];
+  bbMid: number[];
+  bbUpper: number[];
+  bbLower: number[];
+  atr: number[];
+  vwap: number[];
+  vwapSd: number[];
+  dcUpper: number[];
+  dcLower: number[];
+  stDir: number[];
+  stFlip: number[];
 }
 
-/**
- * 1분봉·5분봉을 한 번에 지표로 만든다.
- * 5분봉 정렬은 시간 기준: 5분봉 T 는 T+5분이 지나야 마감으로 본다(진행 중 봉 사용 금지).
- */
-export function buildMtf(m1: Candle[], m5: Candle[]): MtfIndicators {
-  const n = m1.length;
-  const closes = m1.map((c) => c.c);
-  const m5closes = m5.map((c) => c.c);
-  const bb = bollingerSeries(closes, 20, 2);
-  const dc = donchianSeries(m1, 20);
-  const vw = vwapSeries(m1);
-  const st = supertrendSeries(m1, 10, 3);
-  const dc5 = donchianSeries(m5, 20);
-  const ind: MtfIndicators = {
-    n,
-    m1: {
-      open: m1.map((c) => c.o),
-      close: closes,
-      high: m1.map((c) => c.h),
-      low: m1.map((c) => c.l),
-      ema20: emaSeries(closes, 20),
-      ema50: emaSeries(closes, 50),
-      rsi: rsiSeries(closes, 14),
-      bbMid: bb.mid,
-      bbUpper: bb.upper,
-      bbLower: bb.lower,
-      atr: atrSeries(m1, 14),
-      vwap: vw.vwap,
-      vwapSd: vw.sd,
-      dcUpper: dc.upper,
-      dcLower: dc.lower,
-      stDir: st.dir,
-      stFlip: st.flip,
-    },
-    m5: {
-      n: m5.length,
-      close: m5closes,
-      ema9: emaSeries(m5closes, 9),
-      ema21: emaSeries(m5closes, 21),
-      ema50: emaSeries(m5closes, 50),
-      atr: atrSeries(m5, 14),
-      rsi: rsiSeries(m5closes, 14),
-      dcUpper: dc5.upper,
-      dcLower: dc5.lower,
-    },
-    m5At: new Array<number>(n).fill(-1),
-  };
+const SERIES_CACHE = new WeakMap<Candle[], Map<Timeframe, TfIndicators>>();
 
-  // 5분봉 마감 시각(봉 시작 + 5분) 기준으로 각 1분봉에 붙인다.
-  const closeTimes = m5.map((c) => c.t + 5 * 60_000);
-  let idx = -1;
-  for (let i = 0; i < n; i++) {
-    while (idx + 1 < closeTimes.length && closeTimes[idx + 1] <= m1[i].t) idx++;
-    ind.m5At[i] = idx;
-  }
+/**
+ * 한 타임프레임의 캔들만으로 지표를 만든다(다른 분봉을 보지 않는다).
+ * 같은 캔들 배열은 캐시한다 — 백테스트 그리드 탐색에서 지표를 한 번만 계산하기 위해서다.
+ */
+export function buildTf(candles: Candle[], tf: Timeframe): TfIndicators {
+  const cached = SERIES_CACHE.get(candles)?.get(tf);
+  if (cached && cached.n === candles.length) return cached;
+  const closes = candles.map((c) => c.c);
+  const bb = bollingerSeries(closes, 20, 2);
+  const dc = donchianSeries(candles, 20);
+  const vw = vwapSeries(candles);
+  const st = supertrendSeries(candles, 10, 3);
+  const ind: TfIndicators = {
+    tf,
+    n: candles.length,
+    open: candles.map((c) => c.o),
+    close: closes,
+    high: candles.map((c) => c.h),
+    low: candles.map((c) => c.l),
+    ema9: emaSeries(closes, 9),
+    ema20: emaSeries(closes, 20),
+    ema21: emaSeries(closes, 21),
+    ema50: emaSeries(closes, 50),
+    ema200: emaSeries(closes, 200),
+    rsi: rsiSeries(closes, 14),
+    bbMid: bb.mid,
+    bbUpper: bb.upper,
+    bbLower: bb.lower,
+    atr: atrSeries(candles, 14),
+    vwap: vw.vwap,
+    vwapSd: vw.sd,
+    dcUpper: dc.upper,
+    dcLower: dc.lower,
+    stDir: st.dir,
+    stFlip: st.flip,
+  };
+  if (!SERIES_CACHE.has(candles)) SERIES_CACHE.set(candles, new Map());
+  SERIES_CACHE.get(candles)!.set(tf, ind);
   return ind;
 }
 
-// ── 기법별 신호 ────────────────────────────────────────────────────────
+// ── 기법별 신호 (해당 분봉만 본다) ─────────────────────────────────────
 
 export interface SignalDetail {
   side: 'long' | 'short' | null;
-  /** 5분봉 방향 (표시용) */
+  /** 그 분봉의 EMA9/21 방향 (표시용) */
   trend: 'up' | 'down' | 'flat';
-  /** 1분봉 트리거가 살아 있는지 (표시용) */
+  /** 진입 자리가 실제로 나왔는지 (표시용) */
   trigger: boolean;
 }
 
-const m5IdxOf = (ind: MtfIndicators, i: number) => ind.m5At[i] ?? -1;
-
-export function m5Trend(ind: MtfIndicators, i: number): 'up' | 'down' | 'flat' {
-  const j = m5IdxOf(ind, i);
-  if (j < 0) return 'flat';
-  const e9 = ind.m5.ema9[j];
-  const e21 = ind.m5.ema21[j];
+/** 그 분봉의 단기 추세 — EMA9 vs EMA21 */
+export function trendOf(s: TfIndicators, i: number): 'up' | 'down' | 'flat' {
+  const e9 = s.ema9[i];
+  const e21 = s.ema21[i];
   if (!Number.isFinite(e9) || !Number.isFinite(e21)) return 'flat';
   if (e9 > e21 * 1.00002) return 'up';
   if (e9 < e21 * 0.99998) return 'down';
   return 'flat';
 }
 
+const none = (trend: 'up' | 'down' | 'flat'): SignalDetail => ({ side: null, trend, trigger: false });
+
 /**
- * 1분봉 마감봉 i 에서의 기법 신호.
- * 데이터가 모자라면(지표 NaN) null.
+ * 마감봉 i 에서의 기법 신호. 그 분봉의 지표만 쓴다 — 다른 분봉과의 결합(AND)은 없다.
  */
-export function signalAt(id: StrategyId, ind: MtfIndicators, i: number): SignalDetail {
-  const c = ind.m1;
-  const atr = c.atr[i];
-  const close = c.close[i];
-  const open = c.open[i];
-  const prevClose = c.close[i - 1];
+export function signalAt(def: StrategyDef, s: TfIndicators, i: number): SignalDetail {
+  const trend = trendOf(s, i);
+  if (i < 1 || i >= s.n) return none(trend);
+  const atr = s.atr[i];
+  const close = s.close[i];
+  const open = s.open[i];
+  const prevClose = s.close[i - 1];
   if (!Number.isFinite(atr) || atr <= 0 || !Number.isFinite(close) || !Number.isFinite(prevClose)) {
-    return { side: null, trend: m5Trend(ind, i), trigger: false };
+    return none(trend);
   }
-  const j = m5IdxOf(ind, i);
-  const trend = m5Trend(ind, i);
-  const m5atr = j >= 0 ? ind.m5.atr[j] : NaN;
-  const m5gap = j >= 0 ? Math.abs(ind.m5.ema9[j] - ind.m5.ema21[j]) : NaN;
-  const rangeRegime = Number.isFinite(m5atr) && m5atr > 0 && Number.isFinite(m5gap) ? m5gap < m5atr * 1.2 : false;
+  const family = def.id.slice(3);
+  // 그 분봉의 큰 추세(EMA200)와 같은 방향만 취한다 — 역추세 잔파동을 걸러 승률을 올린다.
+  const e200 = s.ema200[i];
+  const above200 = !Number.isFinite(e200) ? true : close > e200;
+  const below200 = !Number.isFinite(e200) ? true : close < e200;
 
-  if (id === 'mtf-ema-pullback') {
-    const e20 = c.ema20[i];
-    const e20prev = c.ema20[i - 1];
-    const rsi = c.rsi[i];
-    if (!Number.isFinite(e20) || !Number.isFinite(e20prev)) return { side: null, trend, trigger: false };
-    // 5분봉 EMA 간격이 충분한 추세일 때만: 잔파동의 눌림목을 걸러낸다.
-    const strongUp = trend === 'up' && Number.isFinite(m5gap) && Number.isFinite(m5atr) && m5gap > m5atr * 0.12;
-    const strongDown = trend === 'down' && Number.isFinite(m5gap) && Number.isFinite(m5atr) && m5gap > m5atr * 0.12;
-    const touchLong = c.low[i - 1] <= e20prev && c.close[i - 1] < e20prev;
+  if (family === 'ema-pullback') {
+    const e9 = s.ema9[i];
+    const e20 = s.ema20[i];
+    const e20p = s.ema20[i - 1];
+    const e21 = s.ema21[i];
+    const e50 = s.ema50[i];
+    const rsi = s.rsi[i];
+    if (!Number.isFinite(e20) || !Number.isFinite(e20p) || !Number.isFinite(e50)) return none(trend);
+    const upTrend = Number.isFinite(e9) && Number.isFinite(e21) && e9 > e21 && e20 > e50;
+    const downTrend = Number.isFinite(e9) && Number.isFinite(e21) && e9 < e21 && e20 < e50;
+    const touchLong = s.low[i - 1] <= e20p && prevClose < e20p;
     const turnLong = close > e20 && close > open && close > prevClose;
-    if (strongUp && touchLong && turnLong && rsi > 32 && rsi < 60) return { side: 'long', trend, trigger: true };
-    const touchShort = c.high[i - 1] >= e20prev && c.close[i - 1] > e20prev;
+    if (upTrend && above200 && touchLong && turnLong && rsi > 33 && rsi < 66) return { side: 'long', trend, trigger: true };
+    const touchShort = s.high[i - 1] >= e20p && prevClose > e20p;
     const turnShort = close < e20 && close < open && close < prevClose;
-    if (strongDown && touchShort && turnShort && rsi > 40 && rsi < 68) return { side: 'short', trend, trigger: true };
-    return { side: null, trend, trigger: false };
+    if (downTrend && below200 && touchShort && turnShort && rsi > 34 && rsi < 67) return { side: 'short', trend, trigger: true };
+    return none(trend);
   }
 
-  if (id === 'bb-rsi-reversal') {
-    const up = c.bbUpper[i];
-    const lo = c.bbLower[i];
-    const loPrev = c.bbLower[i - 1];
-    const upPrev = c.bbUpper[i - 1];
-    const rsi = c.rsi[i];
-    const rsiPrev = c.rsi[i - 1];
-    if (!Number.isFinite(up) || !Number.isFinite(lo) || !rangeRegime) return { side: null, trend, trigger: false };
-    const long = c.close[i - 1] < loPrev && close > lo && close > open && rsiPrev < 32 && rsi > rsiPrev;
+  if (family === 'bb-rsi-reversal') {
+    const up = s.bbUpper[i];
+    const lo = s.bbLower[i];
+    const loPrev = s.bbLower[i - 1];
+    const upPrev = s.bbUpper[i - 1];
+    const rsi = s.rsi[i];
+    const rsiPrev = s.rsi[i - 1];
+    if (!Number.isFinite(up) || !Number.isFinite(lo)) return none(trend);
+    const long = prevClose < loPrev && close > lo && close > open && rsiPrev < 32 && rsi > rsiPrev;
     if (long) return { side: 'long', trend, trigger: true };
-    const short = c.close[i - 1] > upPrev && close < up && close < open && rsiPrev > 68 && rsi < rsiPrev;
+    const short = prevClose > upPrev && close < up && close < open && rsiPrev > 68 && rsi < rsiPrev;
     if (short) return { side: 'short', trend, trigger: true };
-    return { side: null, trend, trigger: false };
+    return none(trend);
   }
 
-  if (id === 'momentum-breakout') {
-    const hi = c.dcUpper[i];
-    const lo = c.dcLower[i];
-    const e50 = c.ema50[i];
-    const hi5 = j >= 0 ? ind.m5.dcUpper[j] : NaN;
-    const lo5 = j >= 0 ? ind.m5.dcLower[j] : NaN;
-    const close5 = j >= 0 ? ind.m5.close[j] : NaN;
-    if (!Number.isFinite(hi) || !Number.isFinite(lo)) return { side: null, trend, trigger: false };
-    const long =
-      trend === 'up' && close > hi && close > open && Number.isFinite(e50) && close > e50 && Number.isFinite(hi5) && close5 > hi5;
+  if (family === 'donchian-breakout') {
+    const hi = s.dcUpper[i];
+    const lo = s.dcLower[i];
+    const e20 = s.ema20[i];
+    const e50 = s.ema50[i];
+    const rsi = s.rsi[i];
+    if (!Number.isFinite(hi) || !Number.isFinite(lo) || !Number.isFinite(e20) || !Number.isFinite(e50)) return none(trend);
+    const long = above200 && close > hi && close > open && e20 > e50 && rsi > 52;
     if (long) return { side: 'long', trend, trigger: true };
-    const short =
-      trend === 'down' && close < lo && close < open && Number.isFinite(e50) && close < e50 && Number.isFinite(lo5) && close5 < lo5;
+    const short = below200 && close < lo && close < open && e20 < e50 && rsi < 48;
     if (short) return { side: 'short', trend, trigger: true };
-    return { side: null, trend, trigger: false };
+    return none(trend);
   }
 
-  if (id === 'vwap-reversion') {
-    const vw = c.vwap[i];
-    const sd = c.vwapSd[i];
-    const rsi = c.rsi[i];
-    if (!Number.isFinite(vw) || !Number.isFinite(sd) || sd <= 0) return { side: null, trend, trigger: false };
+  if (family === 'vwap-reversion') {
+    const vw = s.vwap[i];
+    const sd = s.vwapSd[i];
+    const rsi = s.rsi[i];
+    if (!Number.isFinite(vw) || !Number.isFinite(sd) || sd <= 0) return none(trend);
     const below = (vw - close) / sd;
     const above = (close - vw) / sd;
-    // 5분봉이 강한 추세면 평균회귀를 하지 않는다(추세에 역행 금지).
-    if (below >= 2 && rsi < 40 && trend !== 'down') return { side: 'long', trend, trigger: true };
-    if (above >= 2 && rsi > 60 && trend !== 'up') return { side: 'short', trend, trigger: true };
-    return { side: null, trend, trigger: false };
+    if (below >= 1.5 && rsi < 40 && close > open) return { side: 'long', trend, trigger: true };
+    if (above >= 1.5 && rsi > 60 && close < open) return { side: 'short', trend, trigger: true };
+    return none(trend);
   }
 
-  // supertrend-scout
-  const flip = c.stFlip[i];
-  if (flip === 1 && trend === 'up') return { side: 'long', trend, trigger: true };
-  if (flip === -1 && trend === 'down') return { side: 'short', trend, trigger: true };
-  return { side: null, trend, trigger: false };
+  // supertrend-flip
+  const e50 = s.ema50[i];
+  const flip = s.stFlip[i];
+  if (!Number.isFinite(e50)) return none(trend);
+  if (flip === 1 && close > e50 && above200) return { side: 'long', trend, trigger: true };
+  if (flip === -1 && close < e50 && below200) return { side: 'short', trend, trigger: true };
+  return none(trend);
 }
 
 /** 진행 중인 마지막 봉을 제외한 "마지막 마감봉" 인덱스 */
 export function lastClosedIndex(candles: Candle[]): number {
   return candles.length >= 2 ? candles.length - 2 : -1;
-}
-
-/** 실시간 신호 — 마지막 마감봉 기준 */
-export function liveSignal(id: StrategyId, m1: Candle[], m5: Candle[]): SignalDetail {
-  if (m1.length < 60 || m5.length < 30) return { side: null, trend: 'flat', trigger: false };
-  const ind = buildMtf(m1, m5);
-  const i = lastClosedIndex(m1);
-  if (i < 0) return { side: null, trend: 'flat', trigger: false };
-  return signalAt(id, ind, i);
-}
-
-// ── 백테스트 ──────────────────────────────────────────────────────────
-
-export interface Frame {
-  symbol: SymbolKey;
-  m1: Candle[];
-  /** 5분봉 — 없으면 1분봉에서 합성 */
-  m5?: Candle[];
-  /** 왕복 스프레드 (가격 단위) */
-  spread: number;
 }
 
 /** 1분봉에서 5분봉을 합성한다(5분 경계 정렬). */
@@ -531,20 +568,25 @@ export function aggregateTo5m(m1: Candle[]): Candle[] {
   return out;
 }
 
+// ── 백테스트 ──────────────────────────────────────────────────────────
+
+export interface Frame {
+  symbol: SymbolKey;
+  /** 1분봉 */
+  m1: Candle[];
+  /** 5분봉 — 없으면 1분봉에서 합성 */
+  m5?: Candle[];
+  /** 왕복 스프레드 (가격 단위) */
+  spread: number;
+}
+
 export interface AutoSwitchPolicy {
-  /** 판정에 필요한 최소 청산 건수 */
   minTrades: number;
-  /** 승률을 보는 최근 청산 건수 */
   window: number;
-  /** 이 승률 미만이면 교체 */
   minWinRate: number;
-  /** 연속 손실 이 수 이상이면 교체 */
   maxConsecutiveLosses: number;
-  /** 손익비가 이 값 미만이면 교체 */
   minProfitFactor: number;
-  /** 교체 후 재교체 금지 시간 */
   cooldownMs: number;
-  /** 새 기법이 현재 기법보다 이만큼 점수가 높아야 교체 */
   minScoreEdge: number;
 }
 
@@ -560,6 +602,8 @@ export const DEFAULT_POLICY: AutoSwitchPolicy = {
 
 export interface TradeOutcome {
   strategyId: string;
+  /** 어느 분봉 채널의 거래였는지 */
+  tf: Timeframe;
   symbol: SymbolKey;
   win: boolean;
   pnl: number;
@@ -602,7 +646,7 @@ export interface SwitchJudgement {
 }
 
 /**
- * 실시간 승률 저하 판정.
+ * 실시간 승률 저하 판정 (분봉 채널별로 따로 돌린다).
  * 최근 window건 승률 < 50% · 3연패 · 손익비 < 0.85 중 하나면 교체 후보.
  */
 export function judgePerformance(
@@ -640,10 +684,13 @@ export interface BacktestOptions {
   riskPct?: number;
   /** 백테스트 시작 인덱스(워밍업 이후) */
   warmup?: number;
+  /** wave = 다수 포지션 연속 진입 + 빠른 수익 일괄 청산 (v1.0.6 기본) · single = 1회 진입 */
+  mode?: 'wave' | 'single';
 }
 
 export interface StrategyStats extends PoolScore {
   symbol: SymbolKey;
+  tf: Timeframe;
   avgHoldMin: number;
   avgWin: number;
   avgLoss: number;
@@ -652,6 +699,12 @@ export interface StrategyStats extends PoolScore {
   losses: number;
   reasons: Record<string, number>;
   samples: number;
+  /** 사이클당 평균 다리 수 */
+  avgLegs?: number;
+  /** 사이클 최대 다리 수 */
+  maxLegs?: number;
+  /** 청산 사유별 사이클 수 (FAST = 빠른 수익 확정) */
+  fastExits?: number;
 }
 
 interface OpenTrade {
@@ -665,37 +718,33 @@ interface OpenTrade {
   cost: number;
   /** 손절·익절 기준 ATR (진입 시점) */
   basis: number;
-  /** 추적 손절을 위한 최고/최저가 */
   best: number;
-  /** 본전으로 옮겼는지 */
   beMoved: boolean;
-  /** 추적 손절이 켜졌는지 */
   trailOn: boolean;
 }
 
 /**
- * 한 종목·한 기법 시뮬레이션 (지표는 밖에서 한 번만 계산해 넘긴다 — 그리드 탐색·실시간 평가 공용).
- * - 신호: 1분봉 마감봉 신호
- * - 체결: 다음 1분봉 시가(슬리피지 없음) — 현실적인 지연 반영
+ * 한 종목·한 기법 시뮬레이션 — 그 기법의 분봉 캔들만 쓴다.
+ * - 신호: 해당 분봉 마감봉 신호
+ * - 체결: 다음 봉 시가
  * - 비용: 왕복 스프레드 전액
  * - 사이징: 거래당 자본의 riskPct(기본 1%)를 손절폭으로 나눈 랏 (0.01 단위, 최소 0.01)
  */
 export function simulateStrategy(
   def: StrategyDef,
   frame: Frame,
-  ind: MtfIndicators,
+  ind: TfIndicators,
   params: StrategyParams = def.params,
   opts: BacktestOptions = {},
 ): StrategyStats {
   const equity0 = opts.equity ?? 10000;
   const riskPct = opts.riskPct ?? 0.01;
-  const m1 = frame.m1;
+  const candles = ind.tf === '5m' ? (frame.m5 && frame.m5.length > 0 ? frame.m5 : aggregateTo5m(frame.m1)) : frame.m1;
   const meta = SYMBOLS[frame.symbol];
   const contract = meta.contractSize;
   const spread = Math.max(frame.spread, 0);
   const warmup = Math.max(opts.warmup ?? 60, 60);
-  const n = m1.length;
-  const use5 = params.exitTf === 'm5';
+  const n = Math.min(ind.n, candles.length);
 
   let open: OpenTrade | null = null;
   let equity = equity0;
@@ -705,15 +754,34 @@ export function simulateStrategy(
   const trades: { pnl: number; holdMin: number; reason: string }[] = [];
   const reasons: Record<string, number> = { TP: 0, TRAIL: 0, SL: 0, TIME: 0 };
 
+  const updateStop = (t: OpenTrade, bar: Candle): void => {
+    if (params.beAtr > 0 && !t.beMoved) {
+      const move = t.side === 'long' ? bar.h - t.entry : t.entry - bar.l;
+      if (move >= params.beAtr * t.basis) {
+        const be = t.side === 'long' ? t.entry + spread : t.entry - spread;
+        t.sl = t.side === 'long' ? Math.max(t.sl, be) : Math.min(t.sl, be);
+        t.beMoved = true;
+      }
+    }
+    if (params.trailAtr > 0) {
+      const favorable = t.side === 'long' ? bar.h - t.entry : t.entry - bar.l;
+      if (favorable >= params.armAtr * t.basis) {
+        t.trailOn = true;
+        t.best = t.side === 'long' ? Math.max(t.best, bar.h) : Math.min(t.best, bar.l);
+        const trail = t.side === 'long' ? t.best - params.trailAtr * t.basis : t.best + params.trailAtr * t.basis;
+        t.sl = t.side === 'long' ? Math.max(t.sl, trail) : Math.min(t.sl, trail);
+      }
+    }
+  };
+
   for (let i = warmup; i < n - 1; i++) {
-    const bar = m1[i];
+    const bar = candles[i];
     if (open) {
       const hitSl = open.side === 'long' ? bar.l <= open.sl : bar.h >= open.sl;
       const hitTp = open.side === 'long' ? bar.h >= open.tp : bar.l <= open.tp;
       let exit = 0;
       let reason = '';
       if (hitSl) {
-        // 같은 봉에서 둘 다 닿으면 손절을 먼저 인정한다(보수적).
         exit = open.sl;
         reason = 'SL';
       } else if (hitTp) {
@@ -727,7 +795,6 @@ export function simulateStrategy(
         const gross = open.side === 'long' ? exit - open.entry : open.entry - exit;
         const net = gross - spread;
         const pnl = net * open.lot * contract;
-        // 본전·추적 손절로 이익을 확정한 경우는 손절이 아니라 추적 청산으로 구분한다.
         if (reason === 'SL' && pnl > 0 && (open.beMoved || open.trailOn)) reason = 'TRAIL';
         equity += pnl;
         peak = Math.max(peak, equity);
@@ -736,28 +803,25 @@ export function simulateStrategy(
         reasons[reason] += 1;
         open = null;
         cooldownUntil = i + params.cooldownBars;
-        continue; // 같은 봉에서 다시 들어가지 않는다.
+        continue;
       }
       updateStop(open, bar);
       continue;
     }
     if (i < cooldownUntil) continue;
 
-    const sig = signalAt(def.id, ind, i);
+    const sig = signalAt(def, ind, i);
     if (!sig.side) continue;
-    const j5 = m5IdxOf(ind, i);
-    const basisAtr = use5 ? (j5 >= 0 ? ind.m5.atr[j5] : NaN) : ind.m1.atr[i];
+    const basisAtr = ind.atr[i];
     if (!Number.isFinite(basisAtr) || basisAtr <= 0) continue;
-    // 스프레드가 변동성에 비해 크면 아예 들어가지 않는다(비용 잠식 방지).
     if (spread > 0 && basisAtr < spread * params.minAtrSpread) continue;
-    const next = m1[i + 1];
+    const next = candles[i + 1];
     const entry = next.o;
     if (!Number.isFinite(entry) || entry <= 0) continue;
     const slDist = Math.max(params.slAtr * basisAtr, spread * 2);
     const tpDist = Math.max(params.tpAtr * basisAtr, spread * 2.5);
     const riskUsd = equity0 * riskPct;
     const rawLot = riskUsd / (slDist * contract);
-    // 마진 상한(자본 30%, 100배) — 실계좌에서 주문이 가능한 범위로 제한.
     const maxLot = (equity * 0.3 * 100) / (entry * contract);
     const cappedMax = Math.max(0.01, Math.floor(maxLot / 0.01) * 0.01);
     const lot = Math.max(0.01, Math.min(Math.floor(rawLot / 0.01) * 0.01, cappedMax));
@@ -778,27 +842,6 @@ export function simulateStrategy(
     i += 1;
   }
 
-  /** 보유 봉마다 본전·추적 손절을 갱신한다(봉 안 순서는 보수적으로 이전 봉 상태로 판정). */
-  function updateStop(t: OpenTrade, bar: Candle): void {
-    if (params.beAtr > 0 && !t.beMoved) {
-      const move = t.side === 'long' ? bar.h - t.entry : t.entry - bar.l;
-      if (move >= params.beAtr * t.basis) {
-        const be = t.side === 'long' ? t.entry + spread : t.entry - spread;
-        t.sl = t.side === 'long' ? Math.max(t.sl, be) : Math.min(t.sl, be);
-        t.beMoved = true;
-      }
-    }
-    if (params.trailAtr > 0) {
-      const favorable = t.side === 'long' ? bar.h - t.entry : t.entry - bar.l;
-      if (favorable >= params.armAtr * t.basis) {
-        t.trailOn = true;
-        t.best = t.side === 'long' ? Math.max(t.best, bar.h) : Math.min(t.best, bar.l);
-        const trail = t.side === 'long' ? t.best - params.trailAtr * t.basis : t.best + params.trailAtr * t.basis;
-        t.sl = t.side === 'long' ? Math.max(t.sl, trail) : Math.min(t.sl, trail);
-      }
-    }
-  }
-
   const wins = trades.filter((t) => t.pnl > 0);
   const losses = trades.filter((t) => t.pnl <= 0);
   const grossWin = wins.reduce((a, t) => a + t.pnl, 0);
@@ -813,9 +856,10 @@ export function simulateStrategy(
   const expectancy = trades.length ? netUsd / trades.length : 0;
   const avgHoldMin = trades.length ? trades.reduce((a, t) => a + t.holdMin, 0) / trades.length : 0;
 
-  const stats: StrategyStats = {
+  return {
     id: def.id,
     symbol: frame.symbol,
+    tf: def.tf,
     score: scoreOf({ winRate, profitFactor, netPct, mddPct, trades: trades.length }),
     trades: trades.length,
     winRate,
@@ -832,7 +876,176 @@ export function simulateStrategy(
     reasons,
     samples: n,
   };
-  return stats;
+}
+
+/**
+ * v1.0.6 다수 포지션 연속 진입 + 빠른 수익 일괄 청산 시뮬레이션.
+ *
+ * 한 번에 한 사이클만 운용한다(같은 분봉·종목). 사이클 안에서는
+ *  - 진입 신호가 나오면 첫 다리를 다음 봉 시가에 연다.
+ *  - 가격이 `max(stackStepAtr×ATR, 스프레드×stackSpreadMult)` 만큼 움직일 때마다 다리를 계속 쌓는다.
+ *    개수 상한은 두지 않고 가용 마진(자본 30% · 100배)이 허용하는 만큼만 쌓는다.
+ *  - 합산 순수익이 빠른 목표(quickTakeAtr)나 추적 손절에 닿으면 그 자리에서 전량 청산하고 다음 사이클로 넘어간다.
+ *  - 합산 손실이 maxCycleLossPct 를 넘으면 전량 청산한다(사이클 손실 상한).
+ */
+export function simulateCycle(
+  def: StrategyDef,
+  frame: Frame,
+  ind: TfIndicators,
+  params: StrategyParams = def.params,
+  opts: BacktestOptions = {},
+): StrategyStats {
+  const equity0 = opts.equity ?? 10000;
+  const candles = ind.tf === '5m' ? (frame.m5 && frame.m5.length > 0 ? frame.m5 : aggregateTo5m(frame.m1)) : frame.m1;
+  const meta = SYMBOLS[frame.symbol];
+  const contract = meta.contractSize;
+  const spread = Math.max(frame.spread, 0);
+  const warmup = Math.max(opts.warmup ?? 60, 60);
+  const n = Math.min(ind.n, candles.length);
+  const leverage = 100;
+
+  let equity = equity0;
+  let peakEq = equity0;
+  let mdd = 0;
+  let cooldownUntil = 0;
+
+  interface Leg { entry: number; lot: number }
+  let side: 'long' | 'short' | null = null;
+  let legs: Leg[] = [];
+  let basis = 0;
+  let lastEntry = 0;
+  let peakPnl = 0;
+  let startIdx = 0;
+
+  const cycles: { pnl: number; holdMin: number; reason: string; legs: number }[] = [];
+  const reasons: Record<string, number> = { TP: 0, FAST: 0, TRAIL: 0, SL: 0, TIME: 0 };
+
+  const closeCycle = (exit: number, reason: string, barIndex: number) => {
+    if (!side || legs.length === 0) return;
+    const totalLot = legs.reduce((a, l) => a + l.lot, 0);
+    const avg = legs.reduce((a, l) => a + l.entry * l.lot, 0) / (totalLot || 1);
+    const gross = side === 'long' ? exit - avg : avg - exit;
+    const pnl = (gross - spread) * totalLot * contract;
+    equity += pnl;
+    peakEq = Math.max(peakEq, equity);
+    mdd = Math.max(mdd, (peakEq - equity) / peakEq);
+    cycles.push({ pnl, holdMin: (candles[barIndex].t - candles[startIdx].t) / 60000, reason, legs: legs.length });
+    reasons[reason] = (reasons[reason] ?? 0) + 1;
+    side = null;
+    legs = [];
+    peakPnl = 0;
+    cooldownUntil = barIndex + params.cooldownBars;
+  };
+
+  for (let i = warmup; i < n - 1; i++) {
+    const bar = candles[i];
+
+    if (side && legs.length > 0) {
+      const totalLot = legs.reduce((a, l) => a + l.lot, 0);
+      const unit = contract * totalLot;
+      const avg = legs.reduce((a, l) => a + l.entry * l.lot, 0) / (totalLot || 1);
+      const tpDist = Math.max(params.tpAtr * basis, spread * 2.5);
+      const slDist = Math.max(params.slAtr * basis, spread * 2);
+      const tpPrice = side === 'long' ? avg + tpDist : avg - tpDist;
+      const slPrice = side === 'long' ? avg - slDist : avg + slDist;
+      const hitSl = side === 'long' ? bar.l <= slPrice : bar.h >= slPrice;
+      const hitTp = side === 'long' ? bar.h >= tpPrice : bar.l <= tpPrice;
+      const pnlAt = (p: number) => ((side === 'long' ? p - avg : avg - p) - spread) * unit;
+      const pnlClose = pnlAt(bar.c);
+      const fav = side === 'long' ? bar.h : bar.l;
+      const pnlPeak = Math.max(peakPnl, pnlAt(fav));
+
+      if (hitSl) {
+        closeCycle(slPrice, 'SL', i);
+      } else if (hitTp) {
+        closeCycle(tpPrice, 'TP', i);
+      } else if (pnlClose <= -equity0 * (params.maxCycleLossPct / 100)) {
+        closeCycle(bar.c, 'SL', i);
+      } else if (pnlPeak >= params.armAtr * basis * unit && pnlClose <= pnlPeak - params.trailAtr * basis * unit) {
+        closeCycle(bar.c, 'TRAIL', i);
+      } else if (pnlClose > 0 && pnlClose >= params.quickTakeAtr * basis * unit) {
+        closeCycle(bar.c, 'FAST', i);
+      } else if (i - startIdx >= params.maxHoldBars) {
+        closeCycle(bar.c, 'TIME', i);
+      } else {
+        peakPnl = pnlPeak;
+        // 다수 포지션 연속 진입 — 가격이 간격만큼 움직일 때마다 다리를 쌓는다(개수 상한 없음, 마진 한도만).
+        const stepDist = Math.max(params.stackStepAtr * basis, spread * params.stackSpreadMult);
+        const moved = Math.abs(bar.c - lastEntry) >= stepDist - 1e-9;
+        const legRisk = (equity0 * params.legRiskPct) / 100;
+        const legLot = Math.max(0.01, Math.floor(legRisk / (slDist * contract) / 0.01) * 0.01);
+        const capacity = (equity * 0.3 * leverage) / (bar.c * contract);
+        const room = Math.floor((capacity - totalLot) / 0.01) * 0.01;
+        if (moved && room >= 0.01) {
+          legs.push({ entry: bar.c, lot: Math.max(0.01, Math.min(legLot, room)) });
+          lastEntry = bar.c;
+        }
+      }
+      continue;
+    }
+
+    if (i < cooldownUntil) continue;
+    const sig = signalAt(def, ind, i);
+    if (!sig.side) continue;
+    const atr = ind.atr[i];
+    if (!Number.isFinite(atr) || atr <= 0) continue;
+    if (spread > 0 && atr < spread * params.minAtrSpread) continue;
+    const next = candles[i + 1];
+    if (!Number.isFinite(next.o) || next.o <= 0) continue;
+    side = sig.side;
+    basis = atr;
+    const slDist = Math.max(params.slAtr * atr, spread * 2);
+    const legRisk = (equity0 * params.legRiskPct) / 100;
+    const legLot = Math.max(0.01, Math.floor(legRisk / (slDist * contract) / 0.01) * 0.01);
+    const capacity = (equity * 0.3 * leverage) / (next.o * contract);
+    const lot = Math.max(0.01, Math.min(legLot, Math.floor(capacity / 0.01) * 0.01));
+    legs = [{ entry: next.o, lot }];
+    lastEntry = next.o;
+    peakPnl = 0;
+    startIdx = i + 1;
+    i += 1;
+  }
+  // 마지막에 열린 사이클은 다음 봉이 없어 평가하지 않는다(미청산으로 집계 제외).
+
+  const wins = cycles.filter((t) => t.pnl > 0);
+  const losses = cycles.filter((t) => t.pnl <= 0);
+  const grossWin = wins.reduce((a, t) => a + t.pnl, 0);
+  const grossLoss = Math.abs(losses.reduce((a, t) => a + t.pnl, 0));
+  const netUsd = cycles.reduce((a, t) => a + t.pnl, 0);
+  const winRate = cycles.length ? wins.length / cycles.length : 0;
+  const profitFactor = grossLoss > 0 ? grossWin / grossLoss : grossWin > 0 ? 99 : 0;
+  const netPct = (netUsd / equity0) * 100;
+  const avgWin = wins.length ? grossWin / wins.length : 0;
+  const avgLoss = losses.length ? grossLoss / losses.length : 0;
+
+  return {
+    id: def.id,
+    symbol: frame.symbol,
+    tf: def.tf,
+    score: scoreOf({ winRate, profitFactor, netPct, mddPct: mdd * 100, trades: cycles.length }),
+    trades: cycles.length,
+    winRate,
+    profitFactor: Number(profitFactor.toFixed(2)),
+    netPct: Number(netPct.toFixed(2)),
+    mddPct: Number((mdd * 100).toFixed(2)),
+    netUsd: Number(netUsd.toFixed(2)),
+    wins: wins.length,
+    losses: losses.length,
+    avgWin: Number(avgWin.toFixed(2)),
+    avgLoss: Number(avgLoss.toFixed(2)),
+    expectancy: Number((cycles.length ? netUsd / cycles.length : 0).toFixed(3)),
+    avgHoldMin: Number((cycles.length ? cycles.reduce((a, t) => a + t.holdMin, 0) / cycles.length : 0).toFixed(1)),
+    reasons,
+    samples: n,
+    avgLegs: Number((cycles.length ? cycles.reduce((a, t) => a + t.legs, 0) / cycles.length : 0).toFixed(2)),
+    maxLegs: cycles.reduce((a, t) => Math.max(a, t.legs), 0),
+    fastExits: (reasons.FAST ?? 0) + (reasons.TRAIL ?? 0),
+  };
+}
+
+/** 기법의 분봉 캔들 */
+export function candlesFor(def: StrategyDef, frame: Frame): Candle[] {
+  return def.tf === '5m' ? (frame.m5 && frame.m5.length > 30 ? frame.m5 : aggregateTo5m(frame.m1)) : frame.m1;
 }
 
 /** 한 종목·한 기법 백테스트 (지표 포함) */
@@ -841,8 +1054,11 @@ export function backtestStrategy(
   frame: Frame,
   opts: BacktestOptions = {},
 ): StrategyStats {
-  const m5 = frame.m5 && frame.m5.length > 30 ? frame.m5 : aggregateTo5m(frame.m1);
-  return simulateStrategy(def, frame, buildMtf(frame.m1, m5), def.params, opts);
+  const candles = candlesFor(def, frame);
+  const ind = buildTf(candles, def.tf);
+  return opts.mode === 'single'
+    ? simulateStrategy(def, frame, ind, def.params, opts)
+    : simulateCycle(def, frame, ind, def.params, opts);
 }
 
 /** 순위 점수 — 승률 중심 + 손익비 + 수익률 − 낙폭, 표본 부족 감점 */
@@ -854,21 +1070,25 @@ export function scoreOf(s: { winRate: number; profitFactor: number; netPct: numb
   return Number((raw - penalty).toFixed(2));
 }
 
-/** 여러 종목 프레임을 한 번에 평가해 기법별 순위를 낸다(지표는 종목당 한 번만 계산). */
-export function evaluatePool(frames: Frame[], opts: BacktestOptions = {}): PoolScore[] {
+/** 한 분봉 풀을 여러 종목에 걸쳐 평가해 순위를 낸다(지표는 캔들 배열당 한 번만 계산). */
+export function evaluatePool(frames: Frame[], tf: Timeframe = '1m', opts: BacktestOptions = {}): PoolScore[] {
+  const pool = POOLS[tf];
   const perStrategy = new Map<StrategyId, StrategyStats[]>();
   for (const frame of frames) {
-    const m5 = frame.m5 && frame.m5.length > 30 ? frame.m5 : aggregateTo5m(frame.m1);
-    const ind = buildMtf(frame.m1, m5);
-    for (const def of STRATEGIES) {
-      const stats = simulateStrategy(def, frame, ind, def.params, opts);
+    for (const def of pool) {
+      const candles = candlesFor(def, frame);
+      if (candles.length < 120) continue;
+      const ind = buildTf(candles, def.tf);
+      const stats = opts.mode === 'single'
+        ? simulateStrategy(def, frame, ind, def.params, opts)
+        : simulateCycle(def, frame, ind, def.params, opts);
       const list = perStrategy.get(def.id) ?? [];
       list.push(stats);
       perStrategy.set(def.id, list);
     }
   }
   const rows: PoolScore[] = [];
-  for (const def of STRATEGIES) {
+  for (const def of pool) {
     const stats = perStrategy.get(def.id) ?? [];
     if (stats.length === 0) continue;
     const trades = stats.reduce((a, r) => a + r.trades, 0);
@@ -895,7 +1115,7 @@ export function evaluatePool(frames: Frame[], opts: BacktestOptions = {}): PoolS
 }
 
 /**
- * 실시간 교체 대상 선택.
+ * 실시간 교체 대상 선택 — 같은 분봉 풀 안에서만 고른다.
  * 현재 기법보다 minScoreEdge 이상 높고, 표본이 minTrades 이상인 다른 기법 중 최고 점수.
  */
 export function pickReplacement(
@@ -916,13 +1136,13 @@ export function pickReplacement(
 
 export interface SwitchRecord {
   at: number;
+  /** 교체가 일어난 분봉 채널 */
+  tf: Timeframe;
   from: StrategyId;
   to: StrategyId;
   reason: string;
-  /** 교체 시점 새 기법의 실시간 백테스트 점수·승률 */
   challengerScore: number;
   challengerWinRate: number;
-  /** 교체 직전 기법의 최근 실시간 성적 */
   fromWinRate: number;
   fromTrades: number;
   mode: 'auto' | 'manual' | 'init';

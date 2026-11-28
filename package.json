@@ -1,7 +1,7 @@
 {
   "name": "fx-scalp-bot",
   "private": true,
-  "version": "1.0.5",
+  "version": "1.0.6",
   "type": "module",
   "description": "FX 골드·비트코인 다중 분할 스캘핑 자동매매 (MetaApi / FxPro-MT5)",
   "scripts": {
@@ -19,7 +19,9 @@
     "backtest:v105": "esbuild scripts/backtest-v105.ts --bundle --platform=node --format=esm --outfile=.tmp/backtest-v105.mjs --log-level=error && node .tmp/backtest-v105.mjs",
     "tune:v105": "esbuild scripts/tune-v105.ts --bundle --platform=node --format=esm --outfile=.tmp/tune-v105.mjs --log-level=error && node .tmp/tune-v105.mjs",
     "fetch:candles": "node scripts/fetch-fxpro-candles.mjs",
-    "e2e:live": "node scripts/e2e-live.mjs"
+    "e2e:live": "node scripts/e2e-live.mjs",
+    "backtest:v106": "esbuild scripts/backtest-v106.ts --bundle --platform=node --format=esm --outfile=.tmp/backtest-v106.mjs --log-level=error && node .tmp/backtest-v106.mjs",
+    "tune:v106": "esbuild scripts/tune-v106.ts --bundle --platform=node --format=esm --outfile=.tmp/tune-v106.mjs --log-level=error && node .tmp/tune-v106.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^6.2.3",

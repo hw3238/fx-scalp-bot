@@ -1,4 +1,4 @@
-import { closeSymbolPositions, fetchAccount, fetchCandles, fetchMtf, openOrder, type Candle, type Timeframe } from './metaapi';
+import { closePosition, closeSymbolPositions, fetchAccount, fetchCandles, fetchMtf, openOrder, type Candle, type Timeframe } from './metaapi';
 import type { AccountSnapshot, AppSettings, Position, SymbolKey } from './types';
 import { SYMBOLS, spreadFor } from './types';
 import { keyForBrokerSymbol, resolveBrokerSymbols, SYMBOL_KEYS } from './symbols';
@@ -10,6 +10,8 @@ export interface Broker {
   account(): Promise<AccountSnapshot>;
   open(symbol: string, side: 'long' | 'short', volume: number, comment: string): Promise<void>;
   closeSymbol(symbol: string): Promise<number>;
+  /** 지정한 포지션만 청산한다(1분봉·5분봉 묶음을 따로 닫기 위해) */
+  closePositions(ids: string[]): Promise<number>;
   /** 단일 타임프레임 (이전 호출 호환) */
   candles(symbol: string, timeframe?: Timeframe, limit?: number): Promise<Candle[]>;
   /** 1분봉 + 5분봉 멀티타임프레임 (v1.0.5) */
@@ -33,6 +35,14 @@ export class MetaBroker implements Broker {
     await closeSymbolPositions(this.opt, symbol);
     return 0;
   }
+  async closePositions(ids: string[]) {
+    let closed = 0;
+    for (const id of ids) {
+      await closePosition(this.opt, id);
+      closed += 1;
+    }
+    return closed;
+  }
   candles(symbol: string, timeframe: Timeframe = '5m', limit = 120) {
     return fetchCandles(this.opt, symbol, timeframe, limit);
   }
@@ -48,6 +58,7 @@ interface VPos {
   volume: number;
   openPrice: number;
   time: string;
+  comment: string;
 }
 
 /** FxPro-MT5 실계좌의 현재 호가 수준을 가상 데모의 시작 가격으로 쓴다. */
@@ -82,9 +93,9 @@ export class VirtualBroker implements Broker {
     // 체험용 초기 포지션 (2단 분할 진행 중인 상태)
     const now = Date.now();
     this.positions.push(
-      { id: 'v-seed-1', symbol: 'XAUUSD', side: 'long', volume: 0.02, openPrice: Number((BASE.XAUUSD - 4.2).toFixed(2)), time: new Date(now - 9 * 60000).toISOString() },
-      { id: 'v-seed-2', symbol: 'XAUUSD', side: 'long', volume: 0.02, openPrice: Number((BASE.XAUUSD - 1.8).toFixed(2)), time: new Date(now - 4 * 60000).toISOString() },
-      { id: 'v-seed-3', symbol: 'BTCUSD', side: 'long', volume: 0.13, openPrice: Number((BASE.BTCUSD - 90).toFixed(2)), time: new Date(now - 6 * 60000).toISOString() },
+      { id: 'v-seed-1', symbol: 'XAUUSD', side: 'long', volume: 0.02, openPrice: Number((BASE.XAUUSD - 4.2).toFixed(2)), time: new Date(now - 9 * 60000).toISOString(), comment: 'FXS 1m' },
+      { id: 'v-seed-2', symbol: 'XAUUSD', side: 'long', volume: 0.02, openPrice: Number((BASE.XAUUSD - 1.8).toFixed(2)), time: new Date(now - 4 * 60000).toISOString(), comment: 'FXS 1m' },
+      { id: 'v-seed-3', symbol: 'BTCUSD', side: 'long', volume: 0.13, openPrice: Number((BASE.BTCUSD - 90).toFixed(2)), time: new Date(now - 6 * 60000).toISOString(), comment: 'FXS 5m' },
     );
   }
 
@@ -141,7 +152,7 @@ export class VirtualBroker implements Broker {
         currentPrice: Number(cur.toFixed(meta.digits)),
         unrealizedProfit: Number((diff * p.volume * meta.contractSize).toFixed(2)),
         time: p.time,
-        comment: '가상 데모',
+        comment: p.comment,
       };
     });
     const floating = positions.reduce((a, p) => a + p.unrealizedProfit, 0);
@@ -167,7 +178,7 @@ export class VirtualBroker implements Broker {
     };
   }
 
-  async open(symbol: string, side: 'long' | 'short', volume: number, _comment: string): Promise<void> {
+  async open(symbol: string, side: 'long' | 'short', volume: number, comment: string): Promise<void> {
     const key = this.keyOf(symbol);
     if (!key) throw new Error(`가상 데모에서 지원하지 않는 심볼입니다: ${symbol}`);
     this.seq += 1;
@@ -181,7 +192,29 @@ export class VirtualBroker implements Broker {
       volume,
       openPrice: Number(fill.toFixed(meta.digits)),
       time: new Date().toISOString(),
+      comment: comment || 'FXS',
     });
+  }
+
+  /** 지정한 포지션만 청산한다(가상 데모). */
+  async closePositions(ids: string[]): Promise<number> {
+    const wanted = new Set(ids);
+    let pnl = 0;
+    const keep: VPos[] = [];
+    for (const p of this.positions) {
+      if (!wanted.has(p.id)) {
+        keep.push(p);
+        continue;
+      }
+      const exit = p.side === 'long' ? this.bidOf(p.symbol) : this.askOf(p.symbol);
+      const diff = p.side === 'long' ? exit - p.openPrice : p.openPrice - exit;
+      const v = diff * p.volume * SYMBOLS[p.symbol].contractSize;
+      pnl += v;
+      this.history.push({ side: p.side, volume: p.volume, entry: p.openPrice, exit, symbol: p.symbol });
+    }
+    this.positions = keep;
+    this.balance = Number((this.balance + pnl).toFixed(2));
+    return Number(pnl.toFixed(2));
   }
 
   async closeSymbol(symbol: string): Promise<number> {

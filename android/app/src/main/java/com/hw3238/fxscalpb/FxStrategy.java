@@ -1,37 +1,64 @@
 package com.hw3238.fxscalpb;
 
 /**
- * v1.0.5 기법 풀 (1분봉 진입 + 5분봉 방향) — 웹(src/lib/strategies.ts)과 같은 규칙의 Java 구현.
- * 백그라운드 서비스가 화면이 꺼져 있어도 같은 신호·익절/손절·자동 교체를 수행한다.
+ * v1.0.6 기법 풀 — 1분봉 채널과 5분봉 채널을 완전히 분리한다.
+ * 각 기법은 자기 분봉의 지표만 보고 진입하고, 여러 다리를 쌓은 뒤 합산 수익이 목표에 닿으면 전량 청산한다.
+ * 웹(src/lib/strategies.ts)과 같은 규칙의 Java 구현이며, 화면이 꺼져 있어도 백그라운드 서비스가 같은 판단을 한다.
  */
 public final class FxStrategy {
     private FxStrategy() {}
 
-    public static final String[] IDS = {
-            "mtf-ema-pullback", "bb-rsi-reversal", "momentum-breakout", "vwap-reversion", "supertrend-scout"
+    public static final String[] IDS_1M = {
+            "m1-vwap-reversion", "m1-bb-rsi-reversal", "m1-ema-pullback", "m1-donchian-breakout", "m1-supertrend-flip"
     };
-    public static final String[] NAMES = {
-            "1m/5m MTF EMA 눌림목", "볼린저(20,2)+RSI 반전", "1m Donchian 돌파 모멘텀", "1m VWAP 이격 회귀", "1m 슈퍼트렌드 전환"
+    public static final String[] IDS_5M = {
+            "m5-ema-pullback", "m5-bb-rsi-reversal", "m5-donchian-breakout", "m5-supertrend-flip", "m5-vwap-reversion"
     };
+    public static final String[] SHORT_1M = { "VWAP 회귀", "볼린저+RSI", "EMA 눌림목", "돌파 모멘텀", "슈퍼트렌드" };
+    public static final String[] SHORT_5M = { "EMA 눌림목", "볼린저+RSI", "돌파 모멘텀", "슈퍼트렌드", "VWAP 회귀" };
 
-    public static final String DEFAULT_ID = "bb-rsi-reversal";
+    public static final String DEFAULT_1M = "m1-bb-rsi-reversal";
+    public static final String DEFAULT_5M = "m5-ema-pullback";
 
-    /** {tp, sl, arm, be, trail, minAtrSpread} — ATR 배수 */
+    /**
+     * {tp, sl, arm, be, trail, minAtrSpread, stackStepAtr, stackSpreadMult, quickTakeAtr, legRiskPct, maxCycleLossPct, maxHoldBars, cooldownBars}
+     * — 웹 풀과 동일한 값(실계좌 백테스트로 채택).
+     */
     public static double[] params(String id) {
-        if ("mtf-ema-pullback".equals(id)) return new double[]{3.2, 1.8, 0.5, 0.4, 0.5, 5};
-        if ("momentum-breakout".equals(id)) return new double[]{3.2, 1.8, 0.6, 0.6, 0.5, 5};
-        if ("vwap-reversion".equals(id)) return new double[]{3.2, 1.8, 0.4, 0.4, 0.5, 4};
-        if ("supertrend-scout".equals(id)) return new double[]{3.2, 1.8, 0.5, 0.6, 0.5, 5};
-        return new double[]{3.2, 1.8, 0.45, 0.4, 0.5, 5}; // bb-rsi-reversal
+        if ("m1-vwap-reversion".equals(id)) return new double[]{3.0, 1.5, 0.7, 0, 0.45, 4, 0.5, 2, 2.1, 0.25, 1.0, 45, 3};
+        if ("m1-bb-rsi-reversal".equals(id)) return new double[]{2.4, 0.8, 0.3, 0, 0.25, 8, 1.4, 2, 1.68, 0.25, 1.0, 45, 3};
+        if ("m1-ema-pullback".equals(id)) return new double[]{3.0, 1.5, 0.3, 0, 0.25, 6, 1.4, 2, 2.1, 0.25, 1.0, 60, 3};
+        if ("m1-donchian-breakout".equals(id)) return new double[]{2.0, 1.0, 0.7, 0, 0.45, 8, 0.5, 2, 1.4, 0.25, 1.0, 90, 4};
+        if ("m1-supertrend-flip".equals(id)) return new double[]{3.0, 1.5, 0.5, 0, 0.3, 8, 0.9, 2, 2.1, 0.25, 1.0, 120, 4};
+        if ("m5-ema-pullback".equals(id)) return new double[]{2.0, 1.0, 0.7, 0, 0.45, 8, 0.5, 2, 1.4, 0.25, 1.0, 24, 1};
+        if ("m5-bb-rsi-reversal".equals(id)) return new double[]{1.2, 1.5, 0.5, 0, 0.3, 8, 0.5, 2, 0.84, 0.25, 1.0, 24, 1};
+        if ("m5-donchian-breakout".equals(id)) return new double[]{3.0, 1.5, 0.3, 0, 0.25, 8, 0.5, 2, 2.1, 0.25, 1.0, 48, 1};
+        if ("m5-supertrend-flip".equals(id)) return new double[]{3.0, 1.5, 0.3, 0, 0.25, 8, 1.4, 2, 2.1, 0.25, 1.0, 48, 1};
+        if ("m5-vwap-reversion".equals(id)) return new double[]{1.2, 1.5, 0.7, 0, 0.45, 8, 0.9, 2, 0.84, 0.25, 1.0, 24, 1};
+        return new double[]{2.4, 0.8, 0.3, 0, 0.25, 8, 1.4, 2, 1.68, 0.25, 1.0, 45, 3};
     }
 
     public static boolean isKnown(String id) {
-        for (String s : IDS) if (s.equals(id)) return true;
+        for (String s : IDS_1M) if (s.equals(id)) return true;
+        for (String s : IDS_5M) if (s.equals(id)) return true;
         return false;
     }
 
+    public static String tfOf(String id) {
+        return id != null && id.startsWith("m5-") ? "5m" : "1m";
+    }
+
+    public static String[] idsOf(String tf) {
+        return "5m".equals(tf) ? IDS_5M : IDS_1M;
+    }
+
+    public static String defaultOf(String tf) {
+        return "5m".equals(tf) ? DEFAULT_5M : DEFAULT_1M;
+    }
+
     public static String shortName(String id) {
-        for (int i = 0; i < IDS.length; i++) if (IDS[i].equals(id)) return NAMES[i];
+        for (int i = 0; i < IDS_1M.length; i++) if (IDS_1M[i].equals(id)) return SHORT_1M[i];
+        for (int i = 0; i < IDS_5M.length; i++) if (IDS_5M[i].equals(id)) return SHORT_5M[i];
         return id;
     }
 
@@ -191,139 +218,121 @@ public final class FxStrategy {
         return new double[][]{dir, flip};
     }
 
-    /** 1분봉·5분봉 지표를 한 번에 계산한다. */
+    /** 한 타임프레임의 지표 묶음 — 그 분봉 캔들만 쓴다. */
     public static final class Series {
         public final int n;
-        public final double[] o1, c1, h1, l1, v1;
-        public final long[] t1;
-        public final double[] ema20, ema50, rsi1, bbMid, bbUp, bbLo, atr1, vwap, vwapSd, dcUp, dcLo, stDir, stFlip;
-        public final int m5n;
-        public final double[] c5, ema9, ema21, ema50_5, atr5, dcUp5, dcLo5;
-        public final int[] m5At;
+        public final double[] o, c, h, l, v;
+        public final long[] t;
+        public final double[] ema9, ema20, ema21, ema50, ema200, rsi, bbMid, bbUp, bbLo, atr, vwap, vwapSd, dcUp, dcLo, stDir, stFlip;
 
-        public Series(double[] o1, double[] c1, double[] h1, double[] l1, double[] v1, long[] t1,
-                      double[] c5, double[] h5, double[] l5, long[] t5) {
-            this.n = c1.length;
-            this.o1 = o1;
-            this.c1 = c1;
-            this.h1 = h1;
-            this.l1 = l1;
-            this.v1 = v1;
-            this.t1 = t1;
-            ema20 = ema(c1, 20);
-            ema50 = ema(c1, 50);
-            rsi1 = rsi(c1, 14);
-            double[][] bb = bollinger(c1, 20, 2);
+        public Series(double[] o, double[] c, double[] h, double[] l, double[] v, long[] t) {
+            this.o = o;
+            this.c = c;
+            this.h = h;
+            this.l = l;
+            this.v = v;
+            this.t = t;
+            this.n = c.length;
+            ema9 = ema(c, 9);
+            ema20 = ema(c, 20);
+            ema21 = ema(c, 21);
+            ema50 = ema(c, 50);
+            ema200 = ema(c, 200);
+            rsi = rsi(c, 14);
+            double[][] bb = bollinger(c, 20, 2);
             bbMid = bb[0];
             bbUp = bb[1];
             bbLo = bb[2];
-            atr1 = atr(h1, l1, c1, 14);
-            double[][] vw = vwap(h1, l1, c1, v1, t1);
+            atr = atr(h, l, c, 14);
+            double[][] vw = vwap(h, l, c, v, t);
             vwap = vw[0];
             vwapSd = vw[1];
-            double[][] dc = donchian(h1, l1, 20);
+            double[][] dc = donchian(h, l, 20);
             dcUp = dc[0];
             dcLo = dc[1];
-            double[][] st = supertrend(h1, l1, c1, 10, 3);
+            double[][] st = supertrend(h, l, c, 10, 3);
             stDir = st[0];
             stFlip = st[1];
+        }
 
-            this.c5 = c5;
-            this.m5n = c5.length;
-            ema9 = ema(c5, 9);
-            ema21 = ema(c5, 21);
-            ema50_5 = ema(c5, 50);
-            atr5 = atr(h5, l5, c5, 14);
-            double[][] dc5 = donchian(h5, l5, 20);
-            dcUp5 = dc5[0];
-            dcLo5 = dc5[1];
-
-            m5At = new int[n];
-            // 5분봉 마감 = 봉 시작 + 5분. 1분봉 시각(ms)과 비교해 "완전히 마감된" 5분봉만 쓴다.
-            int j = 0;
-            for (int i = 0; i < n; i++) {
-                while (j < m5n && j < t5.length && t5[j] + 300000L <= t1[i]) j++;
-                m5At[i] = j - 1;
-            }
+        public boolean valid(int i) {
+            return i >= 1 && i < n && !Double.isNaN(atr[i]) && atr[i] > 0;
         }
     }
 
-    // ── 신호 ────────────────────────────────────────────────────────────
+    // ── 신호 (그 분봉만 본다) ──────────────────────────────────────────
 
-    public static String m5Trend(Series s, int i) {
-        int j = i >= 0 && i < s.m5At.length ? s.m5At[i] : -1;
-        if (j < 0 || j >= s.m5n) return "flat";
-        double e9 = s.ema9[j], e21 = s.ema21[j];
+    public static String trend(Series s, int i) {
+        if (i < 0 || i >= s.n) return "flat";
+        double e9 = s.ema9[i], e21 = s.ema21[i];
         if (Double.isNaN(e9) || Double.isNaN(e21)) return "flat";
         if (e9 > e21 * 1.00002) return "up";
         if (e9 < e21 * 0.99998) return "down";
         return "flat";
     }
 
-    /** 1 = 매수, -1 = 매도, 0 = 신호 없음. i 는 마감된 1분봉 인덱스. */
+    /** 1 = 매수, -1 = 매도, 0 = 신호 없음. i 는 마감된 봉 인덱스. */
     public static int signal(String id, Series s, int i) {
         if (i < 1 || i >= s.n) return 0;
-        double atr = s.atr1[i];
+        double atr = s.atr[i];
         if (Double.isNaN(atr) || atr <= 0) return 0;
-        double close = s.c1[i], open = s.o1[i], prevClose = s.c1[i - 1];
+        double close = s.c[i], open = s.o[i], prevClose = s.c[i - 1];
         if (Double.isNaN(close) || Double.isNaN(prevClose)) return 0;
-        int j = s.m5At[i];
-        String trend = m5Trend(s, i);
-        double m5atr = j >= 0 ? s.atr5[j] : Double.NaN;
-        double m5gap = j >= 0 ? Math.abs(s.ema9[j] - s.ema21[j]) : Double.NaN;
-        boolean range = !Double.isNaN(m5atr) && m5atr > 0 && !Double.isNaN(m5gap) && m5gap < m5atr * 1.2;
+        String family = id.startsWith("m1-") || id.startsWith("m5-") ? id.substring(3) : id;
+        double e200 = s.ema200[i];
+        boolean above200 = Double.isNaN(e200) || close > e200;
+        boolean below200 = Double.isNaN(e200) || close < e200;
 
-        if ("mtf-ema-pullback".equals(id)) {
-            double e20 = s.ema20[i], e20p = s.ema20[i - 1];
-            if (Double.isNaN(e20) || Double.isNaN(e20p)) return 0;
-            boolean strong = !Double.isNaN(m5gap) && !Double.isNaN(m5atr) && m5gap > m5atr * 0.12;
-            boolean touchLong = s.l1[i - 1] <= e20p && s.c1[i - 1] < e20p;
+        if ("ema-pullback".equals(family)) {
+            double e9 = s.ema9[i], e20 = s.ema20[i], e20p = s.ema20[i - 1], e21 = s.ema21[i], e50 = s.ema50[i];
+            if (Double.isNaN(e20) || Double.isNaN(e20p) || Double.isNaN(e50)) return 0;
+            boolean upTrend = !Double.isNaN(e9) && !Double.isNaN(e21) && e9 > e21 && e20 > e50;
+            boolean downTrend = !Double.isNaN(e9) && !Double.isNaN(e21) && e9 < e21 && e20 < e50;
+            boolean touchLong = s.l[i - 1] <= e20p && prevClose < e20p;
             boolean turnLong = close > e20 && close > open && close > prevClose;
-            if ("up".equals(trend) && strong && touchLong && turnLong && s.rsi1[i] > 32 && s.rsi1[i] < 60) return 1;
-            boolean touchShort = s.h1[i - 1] >= e20p && s.c1[i - 1] > e20p;
+            if (upTrend && above200 && touchLong && turnLong && s.rsi[i] > 33 && s.rsi[i] < 66) return 1;
+            boolean touchShort = s.h[i - 1] >= e20p && prevClose > e20p;
             boolean turnShort = close < e20 && close < open && close < prevClose;
-            if ("down".equals(trend) && strong && touchShort && turnShort && s.rsi1[i] > 40 && s.rsi1[i] < 68) return -1;
+            if (downTrend && below200 && touchShort && turnShort && s.rsi[i] > 34 && s.rsi[i] < 67) return -1;
             return 0;
         }
-        if ("bb-rsi-reversal".equals(id)) {
-            if (Double.isNaN(s.bbUp[i]) || Double.isNaN(s.bbLo[i]) || !range) return 0;
-            boolean lng = s.c1[i - 1] < s.bbLo[i - 1] && close > s.bbLo[i] && close > open
-                    && s.rsi1[i - 1] < 32 && s.rsi1[i] > s.rsi1[i - 1];
+        if ("bb-rsi-reversal".equals(family)) {
+            if (Double.isNaN(s.bbUp[i]) || Double.isNaN(s.bbLo[i])) return 0;
+            boolean lng = s.c[i - 1] < s.bbLo[i - 1] && close > s.bbLo[i] && close > open
+                    && s.rsi[i - 1] < 32 && s.rsi[i] > s.rsi[i - 1];
             if (lng) return 1;
-            boolean sht = s.c1[i - 1] > s.bbUp[i - 1] && close < s.bbUp[i] && close < open
-                    && s.rsi1[i - 1] > 68 && s.rsi1[i] < s.rsi1[i - 1];
+            boolean sht = s.c[i - 1] > s.bbUp[i - 1] && close < s.bbUp[i] && close < open
+                    && s.rsi[i - 1] > 68 && s.rsi[i] < s.rsi[i - 1];
             if (sht) return -1;
             return 0;
         }
-        if ("momentum-breakout".equals(id)) {
-            if (Double.isNaN(s.dcUp[i]) || Double.isNaN(s.dcLo[i])) return 0;
-            double hi5 = j >= 0 ? s.dcUp5[j] : Double.NaN;
-            double lo5 = j >= 0 ? s.dcLo5[j] : Double.NaN;
-            double c5 = j >= 0 ? s.c5[j] : Double.NaN;
-            boolean lng = "up".equals(trend) && close > s.dcUp[i] && close > open
-                    && !Double.isNaN(s.ema50[i]) && close > s.ema50[i] && !Double.isNaN(hi5) && c5 > hi5;
+        if ("donchian-breakout".equals(family)) {
+            double e20 = s.ema20[i], e50 = s.ema50[i];
+            if (Double.isNaN(s.dcUp[i]) || Double.isNaN(s.dcLo[i]) || Double.isNaN(e20) || Double.isNaN(e50)) return 0;
+            boolean lng = above200 && close > s.dcUp[i] && close > open && e20 > e50 && s.rsi[i] > 52;
             if (lng) return 1;
-            boolean sht = "down".equals(trend) && close < s.dcLo[i] && close < open
-                    && !Double.isNaN(s.ema50[i]) && close < s.ema50[i] && !Double.isNaN(lo5) && c5 < lo5;
+            boolean sht = below200 && close < s.dcLo[i] && close < open && e20 < e50 && s.rsi[i] < 48;
             if (sht) return -1;
             return 0;
         }
-        if ("vwap-reversion".equals(id)) {
+        if ("vwap-reversion".equals(family)) {
             double vw = s.vwap[i], sd = s.vwapSd[i];
             if (Double.isNaN(vw) || Double.isNaN(sd) || sd <= 0) return 0;
             double below = (vw - close) / sd;
             double above = (close - vw) / sd;
-            if (below >= 2 && s.rsi1[i] < 40 && !"down".equals(trend)) return 1;
-            if (above >= 2 && s.rsi1[i] > 60 && !"up".equals(trend)) return -1;
+            if (below >= 1.5 && s.rsi[i] < 40 && close > open) return 1;
+            if (above >= 1.5 && s.rsi[i] > 60 && close < open) return -1;
             return 0;
         }
-        // supertrend-scout
-        if (s.stFlip[i] == 1 && "up".equals(trend)) return 1;
-        if (s.stFlip[i] == -1 && "down".equals(trend)) return -1;
+        // supertrend-flip
+        double e50 = s.ema50[i];
+        if (Double.isNaN(e50)) return 0;
+        if (s.stFlip[i] == 1 && close > e50 && above200) return 1;
+        if (s.stFlip[i] == -1 && close < e50 && below200) return -1;
         return 0;
     }
 
-    // ── 실시간 백테스트 점수 ────────────────────────────────────────────
+    // ── 실시간 백테스트 점수 (다수 진입 + 빠른 청산) ────────────────────
 
     public static final class Score {
         public final String id;
@@ -351,67 +360,96 @@ public final class FxStrategy {
         return Math.round((raw - penalty) * 100.0) / 100.0;
     }
 
-    /** 최근 캔들로 한 기법을 다시 돌려 점수를 낸다(웹 evaluatePool 과 같은 규칙, 손절/익절·본전·추적 포함). */
+    /**
+     * 최근 캔들로 한 기법을 다시 돌려 점수를 낸다 — 웹 simulateCycle 과 같은 규칙.
+     * 여러 다리를 쌓고 합산 수익이 빠른 목표/추적선에 닿으면 전량 청산한다. 수익률은 가격 대비 %로 정규화.
+     */
     public static Score score(String id, Series s, double spread, double contract) {
         double[] p = params(id);
-        double tp = p[0], sl = p[1], arm = p[2], be = p[3], trail = p[4], minAtrSpread = p[5];
+        double tp = p[0], sl = p[1], arm = p[2], trail = p[4], gate = p[5], step = p[6], spreadMult = p[7];
+        double quick = p[8], legRisk = p[9], maxLoss = p[10], maxHold = p[11], cooldown = p[12];
         int trades = 0, wins = 0;
         double gw = 0, gl = 0, net = 0;
         int i = 60;
         int n = s.n;
         while (i < n - 2) {
             int side = signal(id, s, i);
-            double atr = s.atr1[i];
-            if (side == 0 || Double.isNaN(atr) || atr <= 0 || (spread > 0 && atr < spread * minAtrSpread)) {
+            double atr = s.atr[i];
+            if (side == 0 || atr <= 0 || (spread > 0 && atr < spread * gate)) {
                 i++;
                 continue;
             }
-            double entry = s.o1[i + 1];
+            double entry = s.o[i + 1];
             if (entry <= 0) {
                 i++;
                 continue;
             }
-            double slDist = Math.max(sl * atr, spread * 2);
-            double tpDist = Math.max(tp * atr, spread * 2.5);
-            double stop = side > 0 ? entry - slDist : entry + slDist;
-            double target = side > 0 ? entry + tpDist : entry - tpDist;
-            double best = entry;
-            boolean beOn = false, trailOn = false;
+            double basis = atr;
+            double slDist = Math.max(sl * basis, spread * 2);
+            double tpDist = Math.max(tp * basis, spread * 2.5);
+            int legs = 1;
+            double baseLot = Math.max(0.01, Math.min(legRisk * 100, 1) / 10.0);
+            double totalLot = baseLot;
+            double avg = entry;
+            double lastEntry = entry;
+            double peakPnl = 0;
+            double stepDist = Math.max(step * basis, spread * spreadMult);
+            int startIdx = i + 1;
             int j = i + 1;
             double exit = Double.NaN;
+            String reason = "";
+            double unit = contract * totalLot;
             for (; j < n; j++) {
-                double c = s.c1[j], h = s.h1[j], l = s.l1[j];
-                boolean hitSl = side > 0 ? l <= stop : h >= stop;
-                boolean hitTp = side > 0 ? h >= target : l <= target;
+                double c = s.c[j], h = s.h[j], l = s.l[j];
+                double tpPrice = side > 0 ? avg + tpDist : avg - tpDist;
+                double slPrice = side > 0 ? avg - slDist : avg + slDist;
+                boolean hitSl = side > 0 ? l <= slPrice : h >= slPrice;
+                boolean hitTp = side > 0 ? h >= tpPrice : l <= tpPrice;
+                double pnlClose = ((side > 0 ? c - avg : avg - c) - spread) * unit;
+                double fav = side > 0 ? h : l;
+                double pnlPeak = Math.max(peakPnl, ((side > 0 ? fav - avg : avg - fav) - spread) * unit);
                 if (hitSl) {
-                    exit = stop;
+                    exit = slPrice;
+                    reason = "SL";
                     break;
                 }
                 if (hitTp) {
-                    exit = target;
+                    exit = tpPrice;
+                    reason = "TP";
                     break;
                 }
-                if (j - (i + 1) >= 120) {
+                if (pnlClose <= -maxLoss) {
                     exit = c;
+                    reason = "SL";
                     break;
                 }
-                double fav = side > 0 ? h - entry : entry - l;
-                if (be > 0 && !beOn && fav >= be * atr) {
-                    double b = side > 0 ? entry + spread : entry - spread;
-                    stop = side > 0 ? Math.max(stop, b) : Math.min(stop, b);
-                    beOn = true;
+                if (pnlPeak >= arm * basis * unit && pnlClose <= pnlPeak - trail * basis * unit) {
+                    exit = c;
+                    reason = "TRAIL";
+                    break;
                 }
-                if (trail > 0 && fav >= arm * atr) {
-                    trailOn = true;
-                    best = side > 0 ? Math.max(best, h) : Math.min(best, l);
-                    double tr = side > 0 ? best - trail * atr : best + trail * atr;
-                    stop = side > 0 ? Math.max(stop, tr) : Math.min(stop, tr);
+                if (pnlClose > 0 && pnlClose >= quick * basis * unit) {
+                    exit = c;
+                    reason = "FAST";
+                    break;
+                }
+                if (j - startIdx >= maxHold) {
+                    exit = c;
+                    reason = "TIME";
+                    break;
+                }
+                peakPnl = pnlPeak;
+                if (Math.abs(c - lastEntry) >= stepDist - 1e-9) {
+                    legs++;
+                    avg = (avg * (legs - 1) + c) / legs;
+                    totalLot = baseLot * legs;
+                    lastEntry = c;
+                    unit = contract * totalLot;
                 }
             }
             if (Double.isNaN(exit)) break;
-            double gross = side > 0 ? exit - entry : entry - exit;
-            // 가격 대비 수익률(%)로 정규화 — 종목·계약 단위가 달라도 같은 자로 비교한다.
-            double pnl = ((gross - spread) / entry) * 100;
+            double gross = side > 0 ? exit - avg : avg - exit;
+            double pnl = ((gross - spread) / avg) * 100 * totalLot;
             trades++;
             net += pnl;
             if (pnl > 0) {
@@ -420,21 +458,23 @@ public final class FxStrategy {
             } else {
                 gl += -pnl;
             }
-            i = Math.max(j, i + 1) + 5;
+            i = Math.max(j, i + 1) + (int) cooldown;
+            if (reason.isEmpty()) continue;
         }
         double winRate = trades > 0 ? (double) wins / trades : 0;
         double pf = gl > 0 ? gw / gl : (gw > 0 ? 99 : 0);
-        double netPct = net; // 0.01랏 고정 · 상대값
-        return new Score(id, trades, winRate, Math.round(pf * 100.0) / 100.0, Math.round(netPct * 1000.0) / 1000.0,
-                scoreOf(winRate, pf, netPct, trades));
+        return new Score(id, trades, winRate, Math.round(pf * 100.0) / 100.0, Math.round(net * 1000.0) / 1000.0,
+                scoreOf(winRate, pf, net, trades));
     }
 
-    /** 현재 기법보다 충분히 높은 점수의 대기 기법 (없으면 null) */
+    /** 현재 기법보다 충분히 높은 점수의 대기 기법 (같은 분봉 풀 안에서만) */
     public static Score pick(Score[] scores, String activeId) {
         Score active = null;
         Score best = null;
+        String tf = tfOf(activeId);
         for (Score s : scores) {
             if (s == null) continue;
+            if (!tf.equals(tfOf(s.id))) continue;
             if (s.id.equals(activeId)) active = s;
             else if (s.trades >= 5 && (best == null || s.score > best.score)) best = s;
         }

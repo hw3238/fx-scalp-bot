@@ -264,9 +264,11 @@ export interface TrailPlan {
   beUsd: number;
   /** 본전 손절이 켜졌는지 */
   beOn: boolean;
+  /** 빠른 수익 확정선 (0 = 끔) */
+  quickUsd: number;
 }
 
-/** 기법별 청산 배수 (1분봉 ATR 기준) */
+/** 기법별 청산 배수 (그 분봉 ATR 기준) */
 export interface TrailingConfig {
   /** 익절 = tpAtr × ATR 손익, 0 이면 고정 익절 없음 */
   tpAtr: number;
@@ -280,10 +282,12 @@ export interface TrailingConfig {
   beAtr: number;
   /** 추적 손절 폭 — 최고 수익 대비 (0 = 트레일링 끔) */
   trailAtr: number;
+  /** 빠른 수익 확정선 — 이 수익(ATR 배수)에 닿으면 그 자리에서 전량 청산 (0 = 끔) */
+  quickAtr?: number;
 }
 
 /** v1.0.4까지의 기본 청산 배수 — 설정이 없으면 이 값을 쓴다. */
-export const DEFAULT_TRAILING: TrailingConfig = { tpAtr: 0, slAtr: 1.2, armAtr: 0.5, giveBackAtr: 0.3, beAtr: 0, trailAtr: 0 };
+export const DEFAULT_TRAILING: TrailingConfig = { tpAtr: 0, slAtr: 1.2, armAtr: 0.5, giveBackAtr: 0.3, beAtr: 0, trailAtr: 0, quickAtr: 0 };
 
 function clamp(v: number, lo: number, hi: number) {
   return Math.min(hi, Math.max(lo, v));
@@ -324,6 +328,7 @@ export function trailPlan(
   const trailMult = Number.isFinite(cfg.trailAtr) && cfg.trailAtr > 0 ? cfg.trailAtr : 0;
   const giveBankUsd = trailMult > 0 ? atrUsd * trailMult : giveBackUsd;
   const beUsd = Number.isFinite(cfg.beAtr) && cfg.beAtr > 0 && atrUsd > 0 ? atrUsd * cfg.beAtr : 0;
+  const quickAtr = Number.isFinite(cfg.quickAtr) && (cfg.quickAtr ?? 0) > 0 ? (cfg.quickAtr as number) : 0;
   return {
     armUsd: round2(armUsd),
     giveBackUsd: round2(giveBankUsd),
@@ -332,6 +337,7 @@ export function trailPlan(
     armed,
     slUsd: round2(slUsd),
     tpUsd: cfg.tpAtr > 0 && atrUsd > 0 ? round2(atrUsd * cfg.tpAtr) : 0,
+    quickUsd: quickAtr > 0 && atrUsd > 0 ? round2(atrUsd * quickAtr) : 0,
     beUsd: round2(beUsd),
     beOn: beUsd > 0 && peakUsd >= beUsd,
   };
@@ -346,72 +352,90 @@ export function priceForPnl(side: 'long' | 'short', avgEntry: number, unitPerPri
 
 export interface BuildOptions {
   equity: number;
-  atrs: Partial<Record<SymbolKey, number>>;
-  /** 종목별로 지금까지 관측된 최고 합산 수익(트레일링 기준) */
-  peaks?: Partial<Record<SymbolKey, number>>;
+  /** `${symbol}:${tf}` 키의 ATR */
+  atrs: Record<string, number>;
+  /** `${symbol}:${tf}` 키로 지금까지 관측된 최고 합산 수익 */
+  peaks?: Record<string, number>;
   /** 계좌 레버리지 (마진 산정) */
   leverage?: number;
-  /** 현재 활성 기법의 청산 배수 */
+  /** 기본 청산 배수 (설정이 없을 때) */
   trail?: TrailingConfig;
-  /** 종목별로 진입 당시 고정한 청산 배수 (교체 뒤에도 기존 포지션은 그대로) */
-  plans?: Partial<Record<SymbolKey, TrailingConfig>>;
+  /** 묶음별로 진입 당시 고정한 청산 배수 */
+  plans?: Record<string, TrailingConfig>;
+  /** 묶음별 진입 기법 */
+  strategies?: Record<string, string>;
 }
 
-/** 열린 포지션들을 종목별 묶음(포지션 묶음)으로 만든다. */
+/**
+ * 열린 포지션을 (종목 × 분봉) 묶음으로 만든다 — v1.0.6.
+ * 같은 종목이라도 1분봉 포지션과 5분봉 포지션은 서로 다른 묶음이며, 청산·손익도 따로 관리한다.
+ * 주문 코멘트에 남긴 `FXS 1m` / `FXS 5m` 로 채널을 구분한다(코멘트가 없으면 1분봉).
+ */
 export function buildBaskets(
   symbolKeys: SymbolKey[],
   positions: Position[],
   brokerSymbols: Record<SymbolKey, string>,
   opts: BuildOptions,
+  tfOf?: (p: Position) => '1m' | '5m',
 ): Basket[] {
   const out: Basket[] = [];
+  const channelOf = tfOf ?? (() => '1m' as const);
   for (const key of symbolKeys) {
     const brokerSymbol = brokerSymbols[key];
     const rows = positions.filter((p) => p.symbol === brokerSymbol);
     if (rows.length === 0) continue;
-    const legs: BasketLeg[] = rows.map((p) => ({
-      id: p.id,
-      side: p.type === 'POSITION_TYPE_BUY' ? 'long' : 'short',
-      volume: p.volume,
-      openPrice: p.openPrice,
-      currentPrice: p.currentPrice,
-      pnl: p.unrealizedProfit,
-      time: p.time,
-    }));
-    const side = legs[0].side;
-    const totalVolume = legs.reduce((a, l) => a + l.volume, 0);
-    const avgEntry = legs.reduce((a, l) => a + l.openPrice * l.volume, 0) / (totalVolume || 1);
-    const pnl = legs.reduce((a, l) => a + l.pnl, 0);
-    const unit = valuePerPriceUnit(key) * totalVolume;
-    const atrValue = opts.atrs[key] ?? NaN;
-    const plan = trailPlan(opts.equity, unit, legs.length, atrValue, Math.max(pnl, opts.peaks?.[key] ?? 0), opts.plans?.[key] ?? opts.trail);
-    const armed = plan.armed;
-    const progress = armed
-      ? 100
-      : plan.armUsd > 0
-        ? Math.min(100, Math.max(0, (pnl / plan.armUsd) * 100))
-        : 0;
-    out.push({
-      symbol: key,
-      brokerSymbol,
-      side,
-      legs,
-      totalVolume,
-      avgEntry,
-      pnl,
-      armUsd: plan.armUsd,
-      giveBackUsd: plan.giveBackUsd,
-      peakPnl: plan.peakUsd,
-      trailPnl: plan.trailPnl,
-      armed,
-      slUsd: plan.slUsd,
-      tpUsd: plan.tpUsd,
-      beUsd: plan.beUsd,
-      beOn: plan.beOn,
-      progress,
-      trailPrice: priceForPnl(side, avgEntry, unit, plan.trailPnl),
-      slPrice: priceForPnl(side, avgEntry, unit, -plan.slUsd),
-    });
+    for (const tf of ['1m', '5m'] as const) {
+      const legsRows = rows.filter((p) => channelOf(p) === tf);
+      if (legsRows.length === 0) continue;
+      const id = `${key}:${tf}`;
+      const legs: BasketLeg[] = legsRows.map((p) => ({
+        id: p.id,
+        side: p.type === 'POSITION_TYPE_BUY' ? 'long' : 'short',
+        volume: p.volume,
+        openPrice: p.openPrice,
+        currentPrice: p.currentPrice,
+        pnl: p.unrealizedProfit,
+        time: p.time,
+        comment: p.comment,
+      }));
+      // 방향이 섞여 있으면(수동 개입) 최신 다리 기준으로 묶는다 — 청산은 어차피 묶음 단위.
+      const latest = [...legs].sort((a, b) => Date.parse(b.time) - Date.parse(a.time))[0];
+      const side = latest.side;
+      const same = legs.filter((l) => l.side === side);
+      const totalVolume = same.reduce((a, l) => a + l.volume, 0);
+      const avgEntry = same.reduce((a, l) => a + l.openPrice * l.volume, 0) / (totalVolume || 1);
+      const pnl = same.reduce((a, l) => a + l.pnl, 0);
+      const unit = valuePerPriceUnit(key) * totalVolume;
+      const atrValue = opts.atrs[id] ?? NaN;
+      const peak = Math.max(pnl, opts.peaks?.[id] ?? 0);
+      const plan = trailPlan(opts.equity, unit, same.length, atrValue, peak, opts.plans?.[id] ?? opts.trail);
+      const progress = plan.armed ? 100 : plan.armUsd > 0 ? Math.min(100, Math.max(0, (pnl / plan.armUsd) * 100)) : 0;
+      out.push({
+        id,
+        tf,
+        strategyId: opts.strategies?.[id],
+        symbol: key,
+        brokerSymbol,
+        side,
+        legs: same,
+        totalVolume,
+        avgEntry,
+        pnl,
+        armUsd: plan.armUsd,
+        giveBackUsd: plan.giveBackUsd,
+        peakPnl: plan.peakUsd,
+        trailPnl: plan.trailPnl,
+        armed: plan.armed,
+        slUsd: plan.slUsd,
+        tpUsd: plan.tpUsd,
+        quickUsd: plan.quickUsd,
+        beUsd: plan.beUsd,
+        beOn: plan.beOn,
+        progress,
+        trailPrice: priceForPnl(side, avgEntry, unit, plan.trailPnl),
+        slPrice: priceForPnl(side, avgEntry, unit, -plan.slUsd),
+      });
+    }
   }
   return out;
 }
@@ -462,6 +486,8 @@ export type BasketAction = 'TP' | 'TRAIL' | 'MOMENTUM' | 'SL' | null;
 export function basketAction(basket: Basket, momentumBroken = false): BasketAction {
   if (basket.pnl <= -basket.slUsd) return 'SL';
   if (basket.tpUsd > 0 && basket.pnl >= basket.tpUsd) return 'TP';
+  // 빠른 수익 확정 — 여러 다리의 합산이 목표에 닿으면 오래 끌지 않고 바로 닫는다.
+  if (basket.quickUsd > 0 && basket.pnl >= basket.quickUsd) return 'TRAIL';
   // 본전 손절: 이익이 beUsd 까지 갔다가 다시 0 아래로 돌아오면 그 자리에서 정리한다.
   if (basket.beOn && basket.pnl <= 0) return 'TRAIL';
   if (basket.armed && basket.pnl <= basket.trailPnl) return 'TRAIL';

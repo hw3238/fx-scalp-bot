@@ -465,3 +465,20 @@ details.card[open] > summary.summary::after { content: '−'; }
 .switch-row b { color: var(--text); font-weight: 600; }
 .switch-why { margin-left: auto; color: var(--muted-2); text-align: right; }
 .rank.pos-top { color: var(--pos); }
+
+/* v1.0.6 — 1분봉·5분봉 독립 채널 */
+.tf-block {
+  padding: 10px 0 4px;
+  border-top: 1px solid var(--line);
+}
+.tf-block:first-of-type { border-top: none; padding-top: 2px; }
+.tf-block .strat-name { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.row.compact { padding: 7px 0; }
+.row.compact .glyph { width: 22px; height: 22px; font-size: 10px; }
+.row.compact .row-main b { font-size: 12px; }
+.row.compact .row-main span { font-size: 10.5px; }
+.row.sym { align-items: flex-start; }
+.row.sym .row-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.row.sym .switch { margin-top: 2px; }
+.sym-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.sym-chips .chip { padding: 2px 7px; font-size: 10px; }
