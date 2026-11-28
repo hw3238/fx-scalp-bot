@@ -46,12 +46,18 @@ interface RawPosition {
 }
 
 const TIMEOUT_MS = 15000;
+/** 일시적 실패(타임아웃·5xx)에 대한 재시도 횟수 — GET 계열만. 주문 POST 는 중복 체결을 막기 위해 재시도하지 않는다. */
+const GET_RETRIES = 1;
+const RETRY_DELAY_MS = 400;
 
 export interface MetaApiOptions {
   token: string;
   accountId: string;
   region: string;
 }
+
+/** 재시도해도 되는 읽기 요청인가 (POST 주문은 절대 재시도하지 않는다) */
+const isIdempotentRead = (init: RequestInit) => !init.method || init.method.toUpperCase() === 'GET';
 
 export type Timeframe = '1m' | '5m';
 
@@ -71,9 +77,15 @@ function marketDataUrl(region: string) {
   return `https://mt-market-data-client-api-v1.${regionOf(region)}.agiliumtrade.ai`;
 }
 
-async function request<T>(opt: MetaApiOptions, path: string, init: RequestInit = {}, host?: string): Promise<T> {
+async function request<T>(opt: MetaApiOptions, path: string, init: RequestInit = {}, host?: string, attempt = 0): Promise<T> {
   if (!opt.token) throw new MetaApiError('MetaApi 토큰이 없습니다. 설정에서 토큰을 입력해 주세요.', 0, 'NO_TOKEN');
   if (!opt.accountId) throw new MetaApiError('Account ID가 없습니다. 설정에서 계좌 ID를 입력해 주세요.', 0, 'NO_ACCOUNT');
+
+  const retryable = isIdempotentRead(init) && attempt < GET_RETRIES;
+  const pauseAndRetry = async (): Promise<T> => {
+    await new Promise((r) => setTimeout(r, RETRY_DELAY_MS));
+    return request<T>(opt, path, init, host, attempt + 1);
+  };
 
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
@@ -95,6 +107,8 @@ async function request<T>(opt: MetaApiOptions, path: string, init: RequestInit =
       body = text;
     }
     if (!res.ok) {
+      // 5xx 는 계좌 연결 직후 흔한 일시 오류다 — 읽기 요청만 한 번 더 시도한다.
+      if (retryable && res.status >= 500) return pauseAndRetry();
       const b = (body ?? {}) as { message?: string; error?: string; details?: string };
       const message = b.message || b.error || `요청 실패 (HTTP ${res.status})`;
       const hint =
@@ -111,8 +125,10 @@ async function request<T>(opt: MetaApiOptions, path: string, init: RequestInit =
   } catch (e) {
     if (e instanceof MetaApiError) throw e;
     if ((e as Error).name === 'AbortError') {
+      if (retryable) return pauseAndRetry();
       throw new MetaApiError('응답 시간이 초과되었습니다. 네트워크 또는 계좌 연결 상태를 확인해 주세요.', 0, 'TIMEOUT');
     }
+    if (retryable) return pauseAndRetry();
     throw new MetaApiError((e as Error).message || '네트워크 오류', 0, 'NETWORK');
   } finally {
     clearTimeout(timer);
@@ -129,13 +145,18 @@ export async function fetchAccount(opt: MetaApiOptions): Promise<AccountSnapshot
     request<Record<string, unknown>>(opt, `/users/current/accounts/${opt.accountId}/account-information`),
     fetchPositions(opt).catch(() => [] as Position[]),
   ]);
+  const equity = num(info.equity);
+  const freeMargin = num(info.freeMargin);
+  const leverage = num(info.leverage, 100);
   return {
     balance: num(info.balance),
-    equity: num(info.equity),
+    equity,
     margin: num(info.margin),
-    freeMargin: num(info.freeMargin),
+    // freeMargin 이 빠진 응답이 오면 0으로 굳어 "증거금 부족"으로 진입이 막힌다 — equity 로 대신한다.
+    freeMargin: Number.isFinite(freeMargin) && freeMargin > 0 ? freeMargin : equity,
     currency: String(info.currency ?? 'USD'),
-    leverage: num(info.leverage, 100),
+    // 레버리지는 브로커가 준 값을 그대로 (무제한 2,000,000,000 포함). 값이 없거나 비정상일 때만 100배.
+    leverage: Number.isFinite(leverage) && leverage >= 1 ? leverage : 100,
     login: num(info.login),
     broker: String(info.broker ?? ''),
     server: String(info.server ?? ''),

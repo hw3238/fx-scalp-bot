@@ -13,14 +13,14 @@ if [ -n "$TOKEN" ] && grep -qF "$TOKEN" dist/assets/*.js 2>/dev/null; then
   echo "중단: 공개용 번들에 MetaApi 토큰이 들어 있습니다." >&2
   exit 1
 fi
-if ! grep -q "1.0.6" dist/assets/*.js 2>/dev/null; then
-  echo "경고: 번들에서 v1.0.6 문구를 찾지 못했습니다. 빌드를 확인하세요." >&2
+if ! grep -q "1.0.7" dist/assets/*.js 2>/dev/null; then
+  echo "경고: 번들에서 v1.0.7 문구를 찾지 못했습니다. 빌드를 확인하세요." >&2
 fi
 if ! grep -q "매매기법" dist/assets/*.js 2>/dev/null; then
-  echo "경고: 번들에 매매기법 UI가 없습니다. v1.0.6 빌드인지 확인하세요." >&2
+  echo "경고: 번들에 매매기법 UI가 없습니다. v1.0.7 빌드인지 확인하세요." >&2
 fi
 if ! grep -q "BITCOIN" dist/assets/*.js 2>/dev/null; then
-  echo "경고: 번들에 실계좌 심볼(BITCOIN)이 없습니다. v1.0.6 빌드인지 확인하세요." >&2
+  echo "경고: 번들에 실계좌 심볼(BITCOIN)이 없습니다. v1.0.7 빌드인지 확인하세요." >&2
 fi
 
 WT="$(mktemp -d /tmp/ghp-deploy-XXXXXX)"

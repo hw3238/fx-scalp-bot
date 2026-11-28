@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AccountSnapshot, AppSettings, Basket, ConnectionState, HistoryEntry, LogEntry, SpreadQuote, SymbolKey } from './types';
-import { SYMBOLS, spreadFor } from './types';
+import { SYMBOLS, spreadFor, tfOn } from './types';
 import { MetaApiError, fetchPositions, fetchPrice, type Candle } from './metaapi';
 import { brokerFor } from './broker';
 import { SYMBOL_KEYS, isWeekend, resolveBrokerSymbols } from './symbols';
@@ -24,6 +24,7 @@ import {
   TIMEFRAMES,
   buildTf,
   canSwitch,
+  diagnoseEntry,
   evaluatePool,
   judgePerformance,
   performance,
@@ -71,7 +72,6 @@ export interface EngineState {
   channels: Record<Timeframe, ChannelState>;
   quotes: Partial<Record<SymbolKey, SpreadQuote>>;
   feedIssues: Partial<Record<SymbolKey, string>>;
-  waitNotes: Partial<Record<SymbolKey, string>>;
   lastSync: number | null;
   busy: boolean;
 }
@@ -103,7 +103,6 @@ const initialState: EngineState = {
   },
   quotes: {},
   feedIssues: {},
-  waitNotes: {},
   lastSync: null,
   busy: false,
 };
@@ -218,7 +217,6 @@ const cfgOf = (id: StrategyId): TrailingConfig => {
     giveBackAtr: p.giveBackAtr,
     beAtr: p.beAtr,
     trailAtr: p.trailAtr,
-    quickAtr: p.quickTakeAtr,
   };
 };
 
@@ -491,8 +489,6 @@ export function useEngine(
         seriesRef.current[key] = series;
         candlesRef.current[key] = m5;
         candles1mRef.current[key] = m1;
-        const nextChannels = { ...state.channels };
-        void nextChannels;
         setState((prev) => {
           const channels = { ...prev.channels };
           const tfSignals = { ...prev.tfSignals };
@@ -546,7 +542,7 @@ export function useEngine(
         return null;
       }
     },
-    [brokerSymbols, log, state.channels],
+    [brokerSymbols, log],
   );
 
   /** 채널별 기법 풀 점수 — 그 채널 분봉의 최근 캔들로 각 기법을 다시 돌린다. */
@@ -562,7 +558,8 @@ export function useEngine(
       framesByTf['5m'].push({ symbol: key, m1: m1.slice(0, 10), m5: m5.slice(-SCORE_BARS['5m']), spread });
     }
     for (const tf of TIMEFRAMES) {
-      if (framesByTf[tf].length === 0) continue;
+      if (!framesByTf[tf].length) continue;
+      if (!tfOn(settingsRef.current, tf)) continue;
       try {
         const scores = evaluatePool(framesByTf[tf], tf, { warmup: 60, mode: 'wave' });
         scoresRef.current[tf] = scores;
@@ -597,8 +594,7 @@ export function useEngine(
 
   /** 한 번 동기화 + 자동매매 판단 */
   const tick = useCallback(async () => {
-    const s = settingsRef.current;
-    if (inFlight.current) return;
+    const s = settingsRef.current;    if (inFlight.current) return;
     if (s.mode === 'live' && (!s.token.trim() || !s.activeAccountId.trim())) {
       setState((prev) => (prev.connection === 'unconfigured' ? prev : { ...prev, connection: 'unconfigured', error: null }));
       return;
@@ -716,11 +712,60 @@ export function useEngine(
         scorePool();
       }
 
+      // ── 진입 진단 — 분봉별로 "왜 대기 중인지"를 한 번에 계산해 각 채널 카드에 그대로 보여 준다 ──
+      //    (v1.0.7: 1분봉·5분봉 사유를 따로 담아 서로 덮어쓰지 않는다. 자동매매가 꺼져 있어도 진단은 한다.)
+      const openKeys = new Set(baskets.map((b) => b.id));
+      const notesByTf: Record<Timeframe, Partial<Record<SymbolKey, string>>> = { '1m': {}, '5m': {} };
+      const entries: { tf: Timeframe; key: SymbolKey; side: 'long' | 'short'; lot: number }[] = [];
+      for (const tf of TIMEFRAMES) {
+        const def = STRATEGY_BY_ID[activeRef.current[tf]];
+        const on = tfOn(s, tf);
+        for (const key of enabledKeys) {
+          const id = `${key}:${tf}`;
+          if (!on) {
+            // 꺼 둔 채널 — 엔진은 진입을 시도하지 않고 화면에도 '꺼짐'으로 표시한다.
+            notesByTf[tf][key] = '꺼짐';
+            continue;
+          }
+          const ind = seriesRef.current[key]?.[tf];
+          if (!ind) {
+            notesByTf[tf][key] = '시세 대기';
+            continue;
+          }
+          if (openKeys.has(id)) {
+            notesByTf[tf][key] = '보유 중';
+            continue;
+          }
+          const d = diagnoseEntry({
+            symbol: key,
+            def,
+            ind,
+            spread: spreads[id] ?? spreadFor(key, brokerSymbols[key]),
+            equity: account.equity,
+            freeMargin: account.freeMargin,
+            leverage: account.leverage,
+            virtual: s.mode === 'virtual',
+          });
+          notesByTf[tf][key] = d.note;
+          if (d.state === 'margin') {
+            warnNoMargin(id, `${SYMBOLS[key].name} ${tf === '1m' ? '1분봉' : '5분봉'} 증거금 부족 — ${d.note}`);
+          }
+          if (d.ready && d.side && d.lot > 0) entries.push({ tf, key, side: d.side, lot: d.lot });
+        }
+      }
+      setState((prev) => {
+        const channels = { ...prev.channels };
+        for (const tf of TIMEFRAMES) channels[tf] = { ...channels[tf], waitNotes: notesByTf[tf] };
+        return { ...prev, channels };
+      });
+
       if (!s.autoTrade) return;
 
       // ── 다수 포지션 연속 진입 (기본 켜짐 · 개수 상한 없음, 가용 마진 한도) ──
+      //    꺼 둔 분봉 채널은 새 다리를 쌓지 않는다(열린 포지션 청산 감시는 위에서 계속된다).
       if (s.stacking) {
         for (const basket of baskets) {
+          if (!tfOn(s, basket.tf)) continue;
           const series = seriesRef.current[basket.symbol]?.[basket.tf];
           const atr = series?.atr[series.n - 2];
           if (!atr || !(atr > 0)) continue;
@@ -759,59 +804,26 @@ export function useEngine(
       }
 
       // ── 채널별 첫 진입 — 각 분봉의 기법이 진입 자리를 만들면 다른 분봉을 기다리지 않는다 ──
-      const openKeys = new Set(baskets.map((b) => b.id));
-      const notes: Partial<Record<SymbolKey, string>> = {};
-      for (const tf of TIMEFRAMES) {
-        const def = STRATEGY_BY_ID[activeRef.current[tf]];
-        const seriesMap = seriesRef.current;
-        for (const key of enabledKeys) {
-          const id = `${key}:${tf}`;
-          if (openKeys.has(id) || startingBaskets.current.has(id)) continue;
-          const ind = seriesMap[key]?.[tf];
-          if (!ind) continue;
-          const idx = ind.n - 2;
-          if (idx < 0) continue;
-          const sig = signalAt(def, ind, idx);
-          if (!sig.side) {
-            if (tf === '1m') notes[key] = sig.trend !== 'flat' ? '진입 자리 대기' : '추세 확인 중';
-            continue;
-          }
-          const atr = ind.atr[idx];
-          const spread = spreads[id] ?? spreadFor(key, brokerSymbols[key]);
-          if (!(atr > 0)) continue;
-          const ratio = spread > 0 ? atr / spread : 99;
-          // 가상 데모는 합성 캔들이라 변동성이 작게 나온다 — 체험을 위해 게이트를 3배로 완화한다(실계좌는 기법 기준 그대로).
-          const gate = s.mode === 'virtual' ? Math.min(def.params.minAtrSpread, 3) : def.params.minAtrSpread;
-          if (ratio < gate) {
-            notes[key] = `변동성 부족 (ATR ${ratio.toFixed(1)}× 스프레드 < 기준 ${gate}×)`;
-            continue;
-          }
-          const price = ind.close[idx];
-          if (!(price > 0)) continue;
-          const wanted = lotFromBase(key, dynamicBaseLot(key, price, account.equity, account.leverage), 0);
-          const volume = capLotByMargin(key, price, wanted, account.freeMargin, account.leverage);
-          if (!(volume > 0)) {
-            warnNoMargin(id, `${SYMBOLS[key].name} 가용 증거금 부족 — ${tf} 진입을 건너뜁니다.`);
-            continue;
-          }
-          startingBaskets.current.add(id);
-          try {
-            await broker.open(brokerSymbols[key], sig.side, volume, `FXS ${tf}`);
-            peaksRef.current[id] = 0;
-            basketCfgRef.current[id] = cfgOf(activeRef.current[tf]);
-            basketStrategyRef.current[id] = activeRef.current[tf];
-            log(
-              'trade',
-              `${SYMBOLS[key].name} ${tf === '1m' ? '1분봉' : '5분봉'} ${sig.side === 'long' ? '매수' : '매도'} 진입 · ${volume}랏 · ${def.short} (${tf} 신호)`,
-            );
-          } catch (e) {
-            log('error', `${SYMBOLS[key].name} ${tf} 진입 실패 — ${errText(e)}`);
-          } finally {
-            window.setTimeout(() => startingBaskets.current.delete(id), 3500);
-          }
+      for (const entry of entries) {
+        const id = `${entry.key}:${entry.tf}`;
+        if (startingBaskets.current.has(id)) continue;
+        startingBaskets.current.add(id);
+        const def = STRATEGY_BY_ID[activeRef.current[entry.tf]];
+        try {
+          await broker.open(brokerSymbols[entry.key], entry.side, entry.lot, `FXS ${entry.tf}`);
+          peaksRef.current[id] = 0;
+          basketCfgRef.current[id] = cfgOf(activeRef.current[entry.tf]);
+          basketStrategyRef.current[id] = activeRef.current[entry.tf];
+          log(
+            'trade',
+            `${SYMBOLS[entry.key].name} ${entry.tf === '1m' ? '1분봉' : '5분봉'} ${entry.side === 'long' ? '매수' : '매도'} 진입 · ${entry.lot}랏 · ${def.short} (${entry.tf} 신호)`,
+          );
+        } catch (e) {
+          log('error', `${SYMBOLS[entry.key].name} ${entry.tf} 진입 실패 — ${errText(e)}`);
+        } finally {
+          window.setTimeout(() => startingBaskets.current.delete(id), 3500);
         }
       }
-      if (Object.keys(notes).length > 0) setState((prev) => ({ ...prev, waitNotes: notes }));
     } catch (e) {
       setState((prev) => ({ ...prev, connection: 'error', error: errText(e) }));
     } finally {
@@ -830,7 +842,7 @@ export function useEngine(
     const ms = Math.max(2, Math.min(60, settings.pollSec || 3)) * 1000;
     const id = window.setInterval(() => void tick(), ms);
     return () => window.clearInterval(id);
-  }, [settings.token, settings.activeAccountId, settings.mode, settings.region, settings.pollSec, tick]);
+  }, [settings.token, settings.activeAccountId, settings.mode, settings.region, settings.pollSec, settings.enable1m, settings.enable5m, tick]);
 
   const connect = useCallback(async () => {
     setState((prev) => ({ ...prev, connection: 'connecting', error: null }));

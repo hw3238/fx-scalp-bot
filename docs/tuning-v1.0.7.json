@@ -1,0 +1,890 @@
+{
+  "generatedAt": "2026-11-28T06:40:05.267Z",
+  "objective": "scoreOf(승률·손익비·수익률·낙폭) · 추적/모멘텀 청산만",
+  "grid": {
+    "armAtr": [
+      0.5,
+      0.8,
+      1.2,
+      1.6,
+      2
+    ],
+    "trailAtr": [
+      0.4,
+      0.6,
+      0.8,
+      1.1
+    ],
+    "slAtr": [
+      1,
+      1.5,
+      2
+    ]
+  },
+  "pools": {
+    "1m": [
+      {
+        "id": "m1-vwap-reversion",
+        "tf": "1m",
+        "base": {
+          "tpAtr": 0,
+          "slAtr": 1.5,
+          "armAtr": 0.7,
+          "giveBackAtr": 0.3,
+          "maxHoldBars": 45,
+          "minAtrSpread": 1.2,
+          "cooldownBars": 3,
+          "beAtr": 0,
+          "trailAtr": 0.45,
+          "stackStepAtr": 0.5,
+          "stackSpreadMult": 2,
+          "legRiskPct": 0.25,
+          "maxCycleLossPct": 1
+        },
+        "best": {
+          "params": {
+            "armAtr": 1.6,
+            "trailAtr": 1.1,
+            "slAtr": 1,
+            "maxHoldBars": 45,
+            "tpAtr": 0,
+            "minAtrSpread": 1.2,
+            "stackStepAtr": 0.5,
+            "stackSpreadMult": 2,
+            "legRiskPct": 0.25,
+            "maxCycleLossPct": 1,
+            "beAtr": 0,
+            "giveBackAtr": 0.3,
+            "cooldownBars": 3
+          },
+          "stats": {
+            "id": "m1-vwap-reversion",
+            "trades": 1134,
+            "winRate": 0.24779541446208111,
+            "profitFactor": 1.11,
+            "netPct": 53.52,
+            "netUsd": 5351.15,
+            "mddPct": 33.48,
+            "score": 36.32
+          }
+        },
+        "top": [
+          {
+            "armAtr": 1.6,
+            "trailAtr": 1.1,
+            "slAtr": 1,
+            "maxHoldBars": 45,
+            "trades": 1134,
+            "winRate": 24.8,
+            "pf": 1.11,
+            "netPct": 53.52,
+            "mddPct": 33.48,
+            "score": 36.32
+          },
+          {
+            "armAtr": 1.6,
+            "trailAtr": 0.8,
+            "slAtr": 1,
+            "maxHoldBars": 45,
+            "trades": 1142,
+            "winRate": 26.6,
+            "pf": 1.06,
+            "netPct": 28.83,
+            "mddPct": 33.89,
+            "score": 36.14
+          },
+          {
+            "armAtr": 1.6,
+            "trailAtr": 1.1,
+            "slAtr": 1,
+            "maxHoldBars": 90,
+            "trades": 1130,
+            "winRate": 24.6,
+            "pf": 1.08,
+            "netPct": 38.5,
+            "mddPct": 33.68,
+            "score": 35.92
+          }
+        ],
+        "riskCapped": true,
+        "combos": 120
+      },
+      {
+        "id": "m1-bb-rsi-reversal",
+        "tf": "1m",
+        "base": {
+          "tpAtr": 0,
+          "slAtr": 0.8,
+          "armAtr": 0.3,
+          "giveBackAtr": 0.28,
+          "maxHoldBars": 45,
+          "minAtrSpread": 1.2,
+          "cooldownBars": 3,
+          "beAtr": 0,
+          "trailAtr": 0.25,
+          "stackStepAtr": 1.4,
+          "stackSpreadMult": 2,
+          "legRiskPct": 0.25,
+          "maxCycleLossPct": 1
+        },
+        "best": {
+          "params": {
+            "armAtr": 0.8,
+            "trailAtr": 0.4,
+            "slAtr": 2,
+            "maxHoldBars": 45,
+            "tpAtr": 0,
+            "minAtrSpread": 1.2,
+            "stackStepAtr": 1.4,
+            "stackSpreadMult": 2,
+            "legRiskPct": 0.25,
+            "maxCycleLossPct": 1,
+            "beAtr": 0,
+            "giveBackAtr": 0.28,
+            "cooldownBars": 3
+          },
+          "stats": {
+            "id": "m1-bb-rsi-reversal",
+            "trades": 1053,
+            "winRate": 0.5660018993352327,
+            "profitFactor": 0.65,
+            "netPct": -52.03,
+            "netUsd": -5203.1,
+            "mddPct": 22.01,
+            "score": 15.5
+          }
+        },
+        "top": [
+          {
+            "armAtr": 0.8,
+            "trailAtr": 0.4,
+            "slAtr": 2,
+            "maxHoldBars": 45,
+            "trades": 1053,
+            "winRate": 56.6,
+            "pf": 0.65,
+            "netPct": -52.03,
+            "mddPct": 22.01,
+            "score": 15.5
+          },
+          {
+            "armAtr": 0.8,
+            "trailAtr": 0.4,
+            "slAtr": 2,
+            "maxHoldBars": 90,
+            "trades": 1052,
+            "winRate": 56.6,
+            "pf": 0.64,
+            "netPct": -53.3,
+            "mddPct": 22.92,
+            "score": 15.31
+          },
+          {
+            "armAtr": 1.2,
+            "trailAtr": 0.4,
+            "slAtr": 2,
+            "maxHoldBars": 45,
+            "trades": 1030,
+            "winRate": 52.3,
+            "pf": 0.71,
+            "netPct": -60.44,
+            "mddPct": 20.87,
+            "score": 13.83
+          }
+        ],
+        "riskCapped": false,
+        "combos": 120
+      },
+      {
+        "id": "m1-ema-pullback",
+        "tf": "1m",
+        "base": {
+          "tpAtr": 0,
+          "slAtr": 1.5,
+          "armAtr": 0.3,
+          "giveBackAtr": 0.32,
+          "maxHoldBars": 60,
+          "minAtrSpread": 1.2,
+          "cooldownBars": 3,
+          "beAtr": 0,
+          "trailAtr": 0.25,
+          "stackStepAtr": 1.4,
+          "stackSpreadMult": 2,
+          "legRiskPct": 0.25,
+          "maxCycleLossPct": 1
+        },
+        "best": {
+          "params": {
+            "armAtr": 1.2,
+            "trailAtr": 0.6,
+            "slAtr": 2,
+            "maxHoldBars": 90,
+            "tpAtr": 0,
+            "minAtrSpread": 1.2,
+            "stackStepAtr": 1.4,
+            "stackSpreadMult": 2,
+            "legRiskPct": 0.25,
+            "maxCycleLossPct": 1,
+            "beAtr": 0,
+            "giveBackAtr": 0.32,
+            "cooldownBars": 3
+          },
+          "stats": {
+            "id": "m1-ema-pullback",
+            "trades": 1104,
+            "winRate": 0.5172101449275363,
+            "profitFactor": 0.79,
+            "netPct": -49.88,
+            "netUsd": -4986.9,
+            "mddPct": 28.77,
+            "score": 13
+          }
+        },
+        "top": [
+          {
+            "armAtr": 1.2,
+            "trailAtr": 0.6,
+            "slAtr": 2,
+            "maxHoldBars": 90,
+            "trades": 1104,
+            "winRate": 51.7,
+            "pf": 0.79,
+            "netPct": -49.88,
+            "mddPct": 28.77,
+            "score": 13
+          },
+          {
+            "armAtr": 1.6,
+            "trailAtr": 0.4,
+            "slAtr": 2,
+            "maxHoldBars": 90,
+            "trades": 1034,
+            "winRate": 48.4,
+            "pf": 0.85,
+            "netPct": -39.86,
+            "mddPct": 24.24,
+            "score": 12.39
+          },
+          {
+            "armAtr": 1.6,
+            "trailAtr": 0.4,
+            "slAtr": 2,
+            "maxHoldBars": 45,
+            "trades": 1043,
+            "winRate": 47.7,
+            "pf": 0.83,
+            "netPct": -42.91,
+            "mddPct": 26.61,
+            "score": 11.51
+          }
+        ],
+        "riskCapped": false,
+        "combos": 120
+      },
+      {
+        "id": "m1-donchian-breakout",
+        "tf": "1m",
+        "base": {
+          "tpAtr": 0,
+          "slAtr": 1,
+          "armAtr": 0.7,
+          "giveBackAtr": 0.4,
+          "maxHoldBars": 90,
+          "minAtrSpread": 1.2,
+          "cooldownBars": 4,
+          "beAtr": 0,
+          "trailAtr": 0.45,
+          "stackStepAtr": 0.5,
+          "stackSpreadMult": 2,
+          "legRiskPct": 0.25,
+          "maxCycleLossPct": 1
+        },
+        "best": {
+          "params": {
+            "armAtr": 0.8,
+            "trailAtr": 0.4,
+            "slAtr": 2,
+            "maxHoldBars": 90,
+            "tpAtr": 0,
+            "minAtrSpread": 1.2,
+            "stackStepAtr": 0.5,
+            "stackSpreadMult": 2,
+            "legRiskPct": 0.25,
+            "maxCycleLossPct": 1,
+            "beAtr": 0,
+            "giveBackAtr": 0.4,
+            "cooldownBars": 4
+          },
+          "stats": {
+            "id": "m1-donchian-breakout",
+            "trades": 1932,
+            "winRate": 0.5584886128364389,
+            "profitFactor": 0.73,
+            "netPct": -136.01,
+            "netUsd": -13601,
+            "mddPct": 56.4,
+            "score": 10.64
+          }
+        },
+        "top": [
+          {
+            "armAtr": 0.8,
+            "trailAtr": 0.4,
+            "slAtr": 2,
+            "maxHoldBars": 90,
+            "trades": 1932,
+            "winRate": 55.8,
+            "pf": 0.73,
+            "netPct": -136.01,
+            "mddPct": 56.4,
+            "score": 10.64
+          },
+          {
+            "armAtr": 0.8,
+            "trailAtr": 0.4,
+            "slAtr": 2,
+            "maxHoldBars": 45,
+            "trades": 1935,
+            "winRate": 55.8,
+            "pf": 0.73,
+            "netPct": -138.19,
+            "mddPct": 56.4,
+            "score": 10.58
+          },
+          {
+            "armAtr": 0.8,
+            "trailAtr": 0.6,
+            "slAtr": 2,
+            "maxHoldBars": 90,
+            "trades": 1876,
+            "winRate": 50.5,
+            "pf": 0.74,
+            "netPct": -136.01,
+            "mddPct": 52.34,
+            "score": 8.41
+          }
+        ],
+        "riskCapped": true,
+        "combos": 120
+      },
+      {
+        "id": "m1-supertrend-flip",
+        "tf": "1m",
+        "base": {
+          "tpAtr": 0,
+          "slAtr": 1.5,
+          "armAtr": 0.5,
+          "giveBackAtr": 0.35,
+          "maxHoldBars": 120,
+          "minAtrSpread": 1.2,
+          "cooldownBars": 4,
+          "beAtr": 0,
+          "trailAtr": 0.3,
+          "stackStepAtr": 0.9,
+          "stackSpreadMult": 2,
+          "legRiskPct": 0.25,
+          "maxCycleLossPct": 1
+        },
+        "best": {
+          "params": {
+            "armAtr": 0.8,
+            "trailAtr": 0.4,
+            "slAtr": 2,
+            "maxHoldBars": 90,
+            "tpAtr": 0,
+            "minAtrSpread": 1.2,
+            "stackStepAtr": 0.9,
+            "stackSpreadMult": 2,
+            "legRiskPct": 0.25,
+            "maxCycleLossPct": 1,
+            "beAtr": 0,
+            "giveBackAtr": 0.35,
+            "cooldownBars": 4
+          },
+          "stats": {
+            "id": "m1-supertrend-flip",
+            "trades": 861,
+            "winRate": 0.5307781649245064,
+            "profitFactor": 0.65,
+            "netPct": -68.74,
+            "netUsd": -6873,
+            "mddPct": 26.54,
+            "score": 12.9
+          }
+        },
+        "top": [
+          {
+            "armAtr": 0.8,
+            "trailAtr": 0.4,
+            "slAtr": 2,
+            "maxHoldBars": 90,
+            "trades": 861,
+            "winRate": 53.1,
+            "pf": 0.65,
+            "netPct": -68.74,
+            "mddPct": 26.54,
+            "score": 12.9
+          },
+          {
+            "armAtr": 0.8,
+            "trailAtr": 0.4,
+            "slAtr": 2,
+            "maxHoldBars": 45,
+            "trades": 865,
+            "winRate": 52.9,
+            "pf": 0.63,
+            "netPct": -74.41,
+            "mddPct": 26.51,
+            "score": 12.62
+          },
+          {
+            "armAtr": 1.2,
+            "trailAtr": 0.4,
+            "slAtr": 2,
+            "maxHoldBars": 90,
+            "trades": 846,
+            "winRate": 51.8,
+            "pf": 0.73,
+            "netPct": -70.55,
+            "mddPct": 29.4,
+            "score": 12.44
+          }
+        ],
+        "riskCapped": false,
+        "combos": 120
+      }
+    ],
+    "5m": [
+      {
+        "id": "m5-ema-pullback",
+        "tf": "5m",
+        "base": {
+          "tpAtr": 0,
+          "slAtr": 1,
+          "armAtr": 0.7,
+          "giveBackAtr": 0.32,
+          "maxHoldBars": 24,
+          "minAtrSpread": 2,
+          "cooldownBars": 1,
+          "beAtr": 0,
+          "trailAtr": 0.45,
+          "stackStepAtr": 0.5,
+          "stackSpreadMult": 2,
+          "legRiskPct": 0.25,
+          "maxCycleLossPct": 1
+        },
+        "best": {
+          "params": {
+            "armAtr": 0.8,
+            "trailAtr": 0.4,
+            "slAtr": 2,
+            "maxHoldBars": 48,
+            "tpAtr": 0,
+            "minAtrSpread": 2,
+            "stackStepAtr": 0.5,
+            "stackSpreadMult": 2,
+            "legRiskPct": 0.25,
+            "maxCycleLossPct": 1,
+            "beAtr": 0,
+            "giveBackAtr": 0.32,
+            "cooldownBars": 1
+          },
+          "stats": {
+            "id": "m5-ema-pullback",
+            "trades": 225,
+            "winRate": 0.6666666666666666,
+            "profitFactor": 0.94,
+            "netPct": -2.86,
+            "netUsd": -286.67,
+            "mddPct": 8.22,
+            "score": 41.96
+          }
+        },
+        "top": [
+          {
+            "armAtr": 0.8,
+            "trailAtr": 0.4,
+            "slAtr": 2,
+            "maxHoldBars": 48,
+            "trades": 225,
+            "winRate": 66.7,
+            "pf": 0.94,
+            "netPct": -2.86,
+            "mddPct": 8.22,
+            "score": 41.96
+          },
+          {
+            "armAtr": 0.8,
+            "trailAtr": 0.4,
+            "slAtr": 2,
+            "maxHoldBars": 24,
+            "trades": 227,
+            "winRate": 65.6,
+            "pf": 0.94,
+            "netPct": -2.79,
+            "mddPct": 7.58,
+            "score": 41.53
+          },
+          {
+            "armAtr": 1.2,
+            "trailAtr": 0.4,
+            "slAtr": 2,
+            "maxHoldBars": 48,
+            "trades": 207,
+            "winRate": 62.3,
+            "pf": 0.91,
+            "netPct": -6.22,
+            "mddPct": 8.86,
+            "score": 37.2
+          }
+        ],
+        "riskCapped": false,
+        "combos": 120
+      },
+      {
+        "id": "m5-bb-rsi-reversal",
+        "tf": "5m",
+        "base": {
+          "tpAtr": 0,
+          "slAtr": 1.5,
+          "armAtr": 0.5,
+          "giveBackAtr": 0.28,
+          "maxHoldBars": 24,
+          "minAtrSpread": 2,
+          "cooldownBars": 1,
+          "beAtr": 0,
+          "trailAtr": 0.3,
+          "stackStepAtr": 0.5,
+          "stackSpreadMult": 2,
+          "legRiskPct": 0.25,
+          "maxCycleLossPct": 1
+        },
+        "best": {
+          "params": {
+            "armAtr": 0.8,
+            "trailAtr": 0.4,
+            "slAtr": 1.5,
+            "maxHoldBars": 24,
+            "tpAtr": 0,
+            "minAtrSpread": 2,
+            "stackStepAtr": 0.5,
+            "stackSpreadMult": 2,
+            "legRiskPct": 0.25,
+            "maxCycleLossPct": 1,
+            "beAtr": 0,
+            "giveBackAtr": 0.28,
+            "cooldownBars": 1
+          },
+          "stats": {
+            "id": "m5-bb-rsi-reversal",
+            "trades": 223,
+            "winRate": 0.48878923766816146,
+            "profitFactor": 0.86,
+            "netPct": -6.45,
+            "netUsd": -646.12,
+            "mddPct": 8.15,
+            "score": 29.31
+          }
+        },
+        "top": [
+          {
+            "armAtr": 0.8,
+            "trailAtr": 0.4,
+            "slAtr": 1.5,
+            "maxHoldBars": 24,
+            "trades": 223,
+            "winRate": 48.9,
+            "pf": 0.86,
+            "netPct": -6.45,
+            "mddPct": 8.15,
+            "score": 29.31
+          },
+          {
+            "armAtr": 0.8,
+            "trailAtr": 0.4,
+            "slAtr": 1.5,
+            "maxHoldBars": 48,
+            "trades": 221,
+            "winRate": 49.3,
+            "pf": 0.85,
+            "netPct": -7.31,
+            "mddPct": 7.45,
+            "score": 29.03
+          },
+          {
+            "armAtr": 0.8,
+            "trailAtr": 0.4,
+            "slAtr": 2,
+            "maxHoldBars": 24,
+            "trades": 216,
+            "winRate": 56,
+            "pf": 0.72,
+            "netPct": -12.02,
+            "mddPct": 8.48,
+            "score": 28.65
+          }
+        ],
+        "riskCapped": false,
+        "combos": 120
+      },
+      {
+        "id": "m5-donchian-breakout",
+        "tf": "5m",
+        "base": {
+          "tpAtr": 0,
+          "slAtr": 1.5,
+          "armAtr": 0.3,
+          "giveBackAtr": 0.4,
+          "maxHoldBars": 48,
+          "minAtrSpread": 2,
+          "cooldownBars": 1,
+          "beAtr": 0,
+          "trailAtr": 0.25,
+          "stackStepAtr": 0.5,
+          "stackSpreadMult": 2,
+          "legRiskPct": 0.25,
+          "maxCycleLossPct": 1
+        },
+        "best": {
+          "params": {
+            "armAtr": 1.2,
+            "trailAtr": 0.6,
+            "slAtr": 2,
+            "maxHoldBars": 48,
+            "tpAtr": 0,
+            "minAtrSpread": 2,
+            "stackStepAtr": 0.5,
+            "stackSpreadMult": 2,
+            "legRiskPct": 0.25,
+            "maxCycleLossPct": 1,
+            "beAtr": 0,
+            "giveBackAtr": 0.4,
+            "cooldownBars": 1
+          },
+          "stats": {
+            "id": "m5-donchian-breakout",
+            "trades": 296,
+            "winRate": 0.5777027027027027,
+            "profitFactor": 0.98,
+            "netPct": -1.48,
+            "netUsd": -147.89,
+            "mddPct": 15.15,
+            "score": 37.23
+          }
+        },
+        "top": [
+          {
+            "armAtr": 1.2,
+            "trailAtr": 0.6,
+            "slAtr": 2,
+            "maxHoldBars": 48,
+            "trades": 296,
+            "winRate": 57.8,
+            "pf": 0.98,
+            "netPct": -1.48,
+            "mddPct": 15.15,
+            "score": 37.23
+          },
+          {
+            "armAtr": 1.2,
+            "trailAtr": 0.4,
+            "slAtr": 2,
+            "maxHoldBars": 48,
+            "trades": 309,
+            "winRate": 59.9,
+            "pf": 0.94,
+            "netPct": -5.39,
+            "mddPct": 16.63,
+            "score": 35.45
+          },
+          {
+            "armAtr": 1.2,
+            "trailAtr": 0.8,
+            "slAtr": 2,
+            "maxHoldBars": 48,
+            "trades": 284,
+            "winRate": 55.6,
+            "pf": 0.95,
+            "netPct": -4.35,
+            "mddPct": 14.65,
+            "score": 34.14
+          }
+        ],
+        "riskCapped": false,
+        "combos": 120
+      },
+      {
+        "id": "m5-supertrend-flip",
+        "tf": "5m",
+        "base": {
+          "tpAtr": 0,
+          "slAtr": 1.5,
+          "armAtr": 0.3,
+          "giveBackAtr": 0.35,
+          "maxHoldBars": 48,
+          "minAtrSpread": 2,
+          "cooldownBars": 1,
+          "beAtr": 0,
+          "trailAtr": 0.25,
+          "stackStepAtr": 1.4,
+          "stackSpreadMult": 2,
+          "legRiskPct": 0.25,
+          "maxCycleLossPct": 1
+        },
+        "best": {
+          "params": {
+            "armAtr": 0.5,
+            "trailAtr": 0.4,
+            "slAtr": 2,
+            "maxHoldBars": 24,
+            "tpAtr": 0,
+            "minAtrSpread": 2,
+            "stackStepAtr": 1.4,
+            "stackSpreadMult": 2,
+            "legRiskPct": 0.25,
+            "maxCycleLossPct": 1,
+            "beAtr": 0,
+            "giveBackAtr": 0.35,
+            "cooldownBars": 1
+          },
+          "stats": {
+            "id": "m5-supertrend-flip",
+            "trades": 137,
+            "winRate": 0.5693430656934306,
+            "profitFactor": 0.97,
+            "netPct": -0.43,
+            "netUsd": -42.71,
+            "mddPct": 2.36,
+            "score": 39.15
+          }
+        },
+        "top": [
+          {
+            "armAtr": 0.5,
+            "trailAtr": 0.4,
+            "slAtr": 2,
+            "maxHoldBars": 24,
+            "trades": 137,
+            "winRate": 56.9,
+            "pf": 0.97,
+            "netPct": -0.43,
+            "mddPct": 2.36,
+            "score": 39.15
+          },
+          {
+            "armAtr": 0.8,
+            "trailAtr": 0.4,
+            "slAtr": 2,
+            "maxHoldBars": 24,
+            "trades": 133,
+            "winRate": 59.4,
+            "pf": 0.89,
+            "netPct": -1.68,
+            "mddPct": 2.99,
+            "score": 38.97
+          },
+          {
+            "armAtr": 0.5,
+            "trailAtr": 0.4,
+            "slAtr": 2,
+            "maxHoldBars": 48,
+            "trades": 136,
+            "winRate": 56.6,
+            "pf": 0.96,
+            "netPct": -0.45,
+            "mddPct": 2.36,
+            "score": 38.95
+          }
+        ],
+        "riskCapped": false,
+        "combos": 120
+      },
+      {
+        "id": "m5-vwap-reversion",
+        "tf": "5m",
+        "base": {
+          "tpAtr": 0,
+          "slAtr": 1.5,
+          "armAtr": 0.7,
+          "giveBackAtr": 0.3,
+          "maxHoldBars": 24,
+          "minAtrSpread": 2,
+          "cooldownBars": 1,
+          "beAtr": 0,
+          "trailAtr": 0.45,
+          "stackStepAtr": 0.9,
+          "stackSpreadMult": 2,
+          "legRiskPct": 0.25,
+          "maxCycleLossPct": 1
+        },
+        "best": {
+          "params": {
+            "armAtr": 0.8,
+            "trailAtr": 0.4,
+            "slAtr": 2,
+            "maxHoldBars": 24,
+            "tpAtr": 0,
+            "minAtrSpread": 2,
+            "stackStepAtr": 0.9,
+            "stackSpreadMult": 2,
+            "legRiskPct": 0.25,
+            "maxCycleLossPct": 1,
+            "beAtr": 0,
+            "giveBackAtr": 0.3,
+            "cooldownBars": 1
+          },
+          "stats": {
+            "id": "m5-vwap-reversion",
+            "trades": 264,
+            "winRate": 0.5946969696969697,
+            "profitFactor": 0.84,
+            "netPct": -5.92,
+            "netUsd": -592.53,
+            "mddPct": 7.87,
+            "score": 35.34
+          }
+        },
+        "top": [
+          {
+            "armAtr": 0.8,
+            "trailAtr": 0.4,
+            "slAtr": 2,
+            "maxHoldBars": 24,
+            "trades": 264,
+            "winRate": 59.5,
+            "pf": 0.84,
+            "netPct": -5.92,
+            "mddPct": 7.87,
+            "score": 35.34
+          },
+          {
+            "armAtr": 0.8,
+            "trailAtr": 0.4,
+            "slAtr": 2,
+            "maxHoldBars": 48,
+            "trades": 261,
+            "winRate": 60.5,
+            "pf": 0.82,
+            "netPct": -7.46,
+            "mddPct": 7.31,
+            "score": 34.92
+          },
+          {
+            "armAtr": 0.8,
+            "trailAtr": 0.4,
+            "slAtr": 1.5,
+            "maxHoldBars": 48,
+            "trades": 301,
+            "winRate": 52.5,
+            "pf": 0.95,
+            "netPct": -2.42,
+            "mddPct": 8.29,
+            "score": 34.48
+          }
+        ],
+        "riskCapped": false,
+        "combos": 120
+      }
+    ]
+  }
+}

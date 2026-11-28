@@ -39,6 +39,9 @@ public class FxAutoTradeService extends Service {
     public static final String KEY_SYMBOLS = "symbols";
     public static final String KEY_RUNNING = "running";
     public static final String KEY_STACKING = "stacking";
+    /** 분봉 채널 ON/OFF (v1.0.7) — 꺼진 분봉은 신규·추가 진입을 하지 않고 청산 감시만 한다. */
+    public static final String KEY_ENABLE_1M = "enable1m";
+    public static final String KEY_ENABLE_5M = "enable5m";
     static final String KEY_STRATEGY_1M = "strategy1m";
     static final String KEY_STRATEGY_5M = "strategy5m";
     private static final String KEY_PEAK = "peak_";
@@ -169,6 +172,8 @@ public class FxAutoTradeService extends Service {
             return;
         }
         boolean stacking = sp.getBoolean(KEY_STACKING, true);
+        boolean enable1m = sp.getBoolean(KEY_ENABLE_1M, true);
+        boolean enable5m = sp.getBoolean(KEY_ENABLE_5M, true);
         Set<String> enabled = new HashSet<>();
         for (String s : symbolsCsv.split(",")) if (!s.trim().isEmpty()) enabled.add(s.trim());
 
@@ -184,7 +189,10 @@ public class FxAutoTradeService extends Service {
         double equity = acc.optDouble("equity", 10000);
         double freeMargin = acc.optDouble("freeMargin", equity);
         double leverage = acc.optDouble("leverage", 100);
-        if (!(leverage >= 1 && leverage <= 2000)) leverage = 100;
+        // JSON 에 NaN/누락이 오면 계산이 통째로 망가진다 — 유한값으로 보정한다.
+        if (!Double.isFinite(equity) || equity <= 0) equity = 10000;
+        if (!Double.isFinite(freeMargin) || freeMargin < 0) freeMargin = equity;
+        if (!(leverage >= 1)) leverage = 100;
 
         JSONArray positions = api.positions();
         // symbol|tf 별 묶음
@@ -234,6 +242,7 @@ public class FxAutoTradeService extends Service {
             double contract = CONTRACT.getOrDefault(symbol, 1.0);
             double spread = SPREAD.getOrDefault(symbol, 0.0);
             for (String tf : TFS) {
+                boolean tfEnabled = "5m".equals(tf) ? enable5m : enable1m;
                 FxStrategy.Series s = "5m".equals(tf) ? m5.get(symbol) : m1.get(symbol);
                 if (s == null) continue;
                 int idx = s.n - 2;
@@ -252,8 +261,7 @@ public class FxAutoTradeService extends Service {
                     double atrUsd = unit * atr;
                     double tpUsd = atrUsd * prm[0];
                     double slUsd = Math.min(Math.max(atrUsd * prm[1], 0.01), equity * 0.25);
-                    double cycleLoss = equity * (prm[10] / 100.0);
-                    double quickUsd = atrUsd * prm[8];
+                    double cycleLoss = equity * (prm[9] / 100.0);
                     double armUsd = atrUsd * prm[2];
                     double trailUsd = atrUsd * prm[4];
                     String peakKey = KEY_PEAK + key;
@@ -266,9 +274,8 @@ public class FxAutoTradeService extends Service {
                     String reason = null;
                     if (currentPnl <= -Math.min(slUsd, cycleLoss)) reason = "SL";
                     else if (tpUsd > 0 && currentPnl >= tpUsd) reason = "TP";
-                    else if (quickUsd > 0 && currentPnl >= quickUsd) reason = "FAST";
                     else if (trailOn && currentPnl <= peak - trailUsd) reason = "TRAIL";
-                    else if (prm[11] > 0 && ageMs >= (long) prm[11] * barMs) reason = "TIME";
+                    else if (prm[10] > 0 && ageMs >= (long) prm[10] * barMs) reason = "TIME";
 
                     if (reason != null) {
                         api.closePositions(ids.get(key));
@@ -280,8 +287,8 @@ public class FxAutoTradeService extends Service {
                         continue;
                     }
 
-                    // 다수 포지션 연속 진입 — 간격만큼 움직였으면 한 단 더.
-                    if (stacking) {
+                    // 다수 포지션 연속 진입 — 간격만큼 움직였으면 한 단 더. (꺼 둔 분봉은 추가하지 않는다)
+                    if (stacking && tfEnabled) {
                         double lastEntry = lastOpen.getOrDefault(key, 0.0);
                         double price = "5m".equals(tf) ? s.c[idx] : s.c[idx];
                         double gap = Math.max(prm[6] * atr, spread * prm[7]);
@@ -303,6 +310,11 @@ public class FxAutoTradeService extends Service {
                 }
 
                 int sig = FxStrategy.signal(id, s, idx);
+                if (!tfEnabled) {
+                    // 꺼 둔 채널 — 신규 진입만 막고, 위의 보유 포지션 청산 감시는 그대로 돌아간다.
+                    lastLine = symbol + " " + tf + " 꺼짐 — 신규·추가 진입 없음";
+                    continue;
+                }
                 if (sig == 0) continue;
                 if (spread > 0 && atr < spread * prm[5]) {
                     lastLine = symbol + " " + tf + " 변동성 부족 (ATR " + FxApi.round2(atr / spread) + "× 스프레드) 대기";

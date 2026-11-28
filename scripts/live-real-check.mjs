@@ -100,6 +100,18 @@ try {
     check(`${name} 1분봉·5분봉 신호 칩`, visible && text.includes('1m') && text.includes('5m'), text || '칩 없음');
   }
 
+  // v1.0.7 — 무제한 레버리지 표시 · 분봉별 대기 사유
+  const lev = await page.getByTestId('leverage').innerText();
+  check('레버리지 무제한 표기', lev.includes('무제한') || lev.includes('∞'), lev);
+  check('1분봉 채널 토글 표시', await page.getByTestId('tf-toggle-1m').isVisible(), '');
+  const note1 = await page.getByTestId('note-1m-XAUUSD').innerText();
+  const note5 = await page.getByTestId('note-5m-XAUUSD').innerText();
+  check('골드 1분봉 대기 사유 표시', note1.length > 1, note1);
+  check('골드 5분봉 대기 사유 표시', note5.length > 1, note5);
+  check('5분봉은 변동성 게이트에 막히지 않음(실측 3.3배 > 2.0배)', !note5.includes('변동성 부족'), note5);
+  const btcNote5 = await page.getByTestId('note-5m-BTCUSD').innerText();
+  check('비트코인 5분봉도 게이트 통과(실측 6.4배 > 2.0배)', !btcNote5.includes('변동성 부족'), btcNote5);
+
   // v1.0.6 — 두 채널 독립 카드
   check('매매기법 카드 표시', await page.getByTestId('strategy-card').isVisible());
   check('1분봉 기법 블록', await page.getByTestId('strategy-1m').isVisible());
@@ -129,7 +141,7 @@ try {
   check('설정: 실계좌 실시간 스프레드', setGold.includes('실계좌 실시간') || setGold.includes('실측 기본값'), setGold);
   const body = await page.locator('.app').innerText();
   check('설정: 없는 심볼 경고 없음(마이그레이션 후)', !body.includes('실계좌에 없는 심볼'), '');
-  check('설정: v1.0.6 표기', body.includes('1.0.6'), '');
+  check('설정: v1.0.7 표기', body.includes('1.0.7'), '');
 
   // 로그에 캔들 조회 실패가 없어야 한다.
   const logs = await page.locator('.log').allInnerTexts().catch(() => []);

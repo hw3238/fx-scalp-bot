@@ -5,7 +5,7 @@ import { Report } from './screens/Report';
 import { Settings } from './screens/Settings';
 import { useEngine } from './lib/useEngine';
 import { usePersistentState, useDemoHistory } from './lib/demo';
-import { DEFAULT_ACCOUNT, DEFAULT_SETTINGS, type AppSettings, type HistoryEntry, type LogEntry, type SymbolKey } from './lib/types';
+import { DEFAULT_ACCOUNT, DEFAULT_SETTINGS, tfOn, type AppSettings, type HistoryEntry, type LogEntry, type SymbolKey } from './lib/types';
 import { migrateSettings, resolveBrokerSymbols, SYMBOL_KEYS } from './lib/symbols';
 import { startNativeService, stopNativeService } from './lib/native';
 
@@ -26,6 +26,8 @@ export default function App() {
   const [toast, setToast] = useState<{ text: string; error?: boolean; id: number } | null>(null);
   const [accountsOpen, setAccountsOpen] = useState(false);
   const toastTimer = useRef<number | null>(null);
+  /** 백그라운드 서비스가 살아 있는지 — 설정이 바뀌면 바로 다시 넘겨 준다. */
+  const nativeRunning = useRef(false);
 
   const notify = useCallback((text: string, error = false) => {
     setToast({ text, error, id: Date.now() });
@@ -88,6 +90,52 @@ export default function App() {
     setSettings((s) => ({ ...s, enabled: { ...s.enabled, [key]: !s.enabled[key] } }));
   }, [setSettings]);
 
+  /** 지금 설정 그대로 백그라운드 서비스에 넘길 설정을 만든다(주말 심볼 해석 포함). */
+  const nativeConfig = useCallback(
+    (s: AppSettings) => {
+      const resolved = resolveBrokerSymbols(s);
+      const symbolMap = Object.fromEntries(SYMBOL_KEYS.map((k) => [k, resolved[k].symbol])) as Record<SymbolKey, string>;
+      return {
+        ...s,
+        symbolMap,
+        autoTrade: true,
+        enable1m: tfOn(s, '1m'),
+        enable5m: tfOn(s, '5m'),
+        strategy1m: engine.state.channels['1m'].strategy,
+        strategy5m: engine.state.channels['5m'].strategy,
+      };
+    },
+    [engine.state.channels],
+  );
+
+  /** 서비스가 돌고 있으면 바뀐 설정(분봉 ON/OFF 포함)을 즉시 다시 넘긴다. */
+  const syncNative = useCallback(
+    async (s: AppSettings) => {
+      if (!nativeRunning.current) return;
+      await startNativeService(nativeConfig(s));
+    },
+    [nativeConfig],
+  );
+
+  /** 1분봉·5분봉 채널 켜기/끄기 — 엔진과 백그라운드 서비스에 즉시 반영 */
+  const toggleTf = useCallback(
+    (tf: '1m' | '5m') => {
+      const key = tf === '1m' ? 'enable1m' : 'enable5m';
+      const next: AppSettings = { ...settings, [key]: !tfOn(settings, tf) };
+      setSettings(next);
+      void syncNative(next);
+      const on = tfOn(next, tf);
+      onLog({
+        id: `${Date.now()}-tf`,
+        at: Date.now(),
+        level: 'info',
+        message: `${tf === '1m' ? '1분봉' : '5분봉'} 매매기법을 ${on ? '켰습니다 — 이 분봉 진입·추가를 재개합니다.' : '껐습니다 — 이 분봉은 신규·추가 진입을 멈추고 열린 포지션 청산만 감시합니다.'}`,
+      });
+      notify(`${tf === '1m' ? '1분봉' : '5분봉'} 매매기법 ${on ? '켜짐' : '꺼짐'}`);
+    },
+    [notify, onLog, setSettings, settings, syncNative],
+  );
+
   const setAutoTrade = useCallback(async (on: boolean) => {
     if (on && settings.mode === 'live' && !settings.token.trim()) {
       notify('먼저 설정에서 MetaApi 토큰을 입력해 주세요.', true);
@@ -98,22 +146,15 @@ export default function App() {
     onLog({ id: `${Date.now()}`, at: Date.now(), level: 'info', message: on ? '자동매매를 시작했습니다.' : '자동매매를 중지했습니다.' });
     if (on) {
       // 백그라운드 서비스는 Java 쪽이라 주말 전환을 모른다 — 오늘 실제로 쓸 심볼명으로 바꿔 넘긴다.
-      const resolved = resolveBrokerSymbols(settings);
-      const symbolMap = Object.fromEntries(SYMBOL_KEYS.map((k) => [k, resolved[k].symbol])) as Record<SymbolKey, string>;
-      const ok = await startNativeService({
-        ...settings,
-        symbolMap,
-        autoTrade: true,
-        stacking: settings.stacking,
-        strategy1m: engine.state.channels['1m'].strategy,
-        strategy5m: engine.state.channels['5m'].strategy,
-      });
+      const ok = await startNativeService(nativeConfig(settings));
+      nativeRunning.current = ok;
       if (ok) onLog({ id: `${Date.now()}-n`, at: Date.now(), level: 'info', message: '백그라운드 감시 서비스를 켰습니다. 화면이 꺼져도 바스켓 청산이 계속됩니다.' });
     } else {
+      nativeRunning.current = false;
       await stopNativeService();
     }
     notify(on ? '자동매매를 시작했습니다.' : '자동매매를 중지했습니다.');
-  }, [notify, onLog, setSettings, settings, engine.state.channels]);
+  }, [nativeConfig, notify, onLog, setSettings, settings]);
 
   const emergencyClose = useCallback(async () => {
     await engine.emergencyClose();
@@ -131,6 +172,7 @@ export default function App() {
           settings={settings}
           engine={engine}
           onToggleSymbol={toggleSymbol}
+          onToggleTf={toggleTf}
           onToggleAuto={setAutoTrade}
           onEmergency={emergencyClose}
           onCloseBasket={engine.closeOne}
@@ -146,6 +188,7 @@ export default function App() {
         <Settings
           settings={settings}
           onChange={updateSettings}
+          onToggleTf={toggleTf}
           engine={engine}
           history={shownHistory}
           logs={logs}

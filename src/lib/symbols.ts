@@ -86,12 +86,18 @@ export function migrateSettings(settings: AppSettings): AppSettings {
     }
     if (!weekendSymbolMap[key]) weekendSymbolMap[key] = DEFAULT_SETTINGS.weekendSymbolMap[key] ?? '';
   }
-  if (!changed) return settings;
+  if (!changed) {
+    return settings.enable1m === undefined || settings.enable5m === undefined
+      ? { ...settings, enable1m: settings.enable1m ?? true, enable5m: settings.enable5m ?? true }
+      : settings;
+  }
   return {
     ...settings,
     symbolMap,
     weekendSymbolMap,
     useWeekendSymbol: settings.useWeekendSymbol ?? true,
+    enable1m: settings.enable1m ?? true,
+    enable5m: settings.enable5m ?? true,
   };
 }
 

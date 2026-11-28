@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AppSettings, Basket, SymbolKey } from '../lib/types';
-import { SYMBOLS, spreadFor } from '../lib/types';
+import { SYMBOLS, spreadFor, tfOn } from '../lib/types';
 import type { useEngine } from '../lib/useEngine';
 import { spreadText } from '../lib/symbols';
-import { money, num, signedMoney, timeAgo, timeHM } from '../lib/format';
+import { leverageText, money, num, signedMoney, timeAgo, timeHM } from '../lib/format';
 import { POOLS, STRATEGY_BY_ID, TIMEFRAMES, type StrategyId, type Timeframe } from '../lib/strategies';
 
 interface Props {
   settings: AppSettings;
   engine: ReturnType<typeof useEngine>;
   onToggleSymbol: (key: SymbolKey) => void;
+  onToggleTf: (tf: Timeframe) => void;
   onToggleAuto: (on: boolean) => void;
   onEmergency: () => void;
   onCloseBasket: (basket: Basket) => void;
@@ -20,7 +21,7 @@ interface Props {
 
 const tfLabel = (tf: Timeframe) => (tf === '1m' ? '1분봉' : '5분봉');
 
-export function Cockpit({ settings, engine, onToggleSymbol, onToggleAuto, onEmergency, onCloseBasket, onGoSettings, onOpenAccounts, notify }: Props) {
+export function Cockpit({ settings, engine, onToggleSymbol, onToggleTf, onToggleAuto, onEmergency, onCloseBasket, onGoSettings, onOpenAccounts, notify }: Props) {
   const { state, pnl } = engine;
   const [confirming, setConfirming] = useState(false);
   const [pickerOpen, setPickerOpen] = useState<Timeframe | null>(null);
@@ -113,6 +114,10 @@ export function Cockpit({ settings, engine, onToggleSymbol, onToggleAuto, onEmer
               <div className="k">포지션</div>
               <div className="v num">{account ? `${account.positions.length}건` : '—'}</div>
             </div>
+            <div className="metric">
+              <div className="k">레버리지</div>
+              <div className="v num" data-testid="leverage">{account ? leverageText(account.leverage) : '—'}</div>
+            </div>
           </div>
           {state.connection === 'error' && state.error && (
             <div className="status-box err" style={{ marginTop: 16 }}>
@@ -137,7 +142,7 @@ export function Cockpit({ settings, engine, onToggleSymbol, onToggleAuto, onEmer
               <div className="state" data-testid="auto-state">{autoOn ? '자동매매 가동 중' : '자동매매 중지됨'}</div>
               <div className="desc">
                 {autoOn
-                  ? `${settings.pollSec}초마다 1분봉과 5분봉을 따로 읽습니다. 1분봉은 ${s1.short}, 5분봉은 ${s5.short} — 각 분봉에서 진입 자리가 나오면 서로 기다리지 않고 바로 들어가며, 수익이 나면 빠르게 여러 단을 쌓고 합산 수익이 목표에 닿는 즉시 일괄 청산합니다.`
+                  ? `${settings.pollSec}초마다 1분봉과 5분봉을 따로 읽습니다. 1분봉은 ${s1.short}, 5분봉은 ${s5.short} — 각 분봉에서 진입 자리가 나오면 서로 기다리지 않고 바로 들어가며, 수익이 나면 여러 단을 쌓고 목표가에 잘리지 않고 추적선·모멘텀 꺾임에서 일괄 청산합니다.`
                   : `활성 종목 ${enabledCount}개 · 1분봉 ${s1.short} / 5분봉 ${s5.short} 대기 중`}
               </div>
             </div>
@@ -171,22 +176,37 @@ export function Cockpit({ settings, engine, onToggleSymbol, onToggleAuto, onEmer
             const def = STRATEGY_BY_ID[ch.strategy];
             const perf = ch.perf;
             const live = state.baskets.filter((b) => b.tf === tf);
+            const on = tfOn(settings, tf);
             return (
-              <div className="tf-block" key={tf} data-testid={`strategy-${tf}`}>
+              <div className={`tf-block${on ? '' : ' tf-off'}`} key={tf} data-testid={`strategy-${tf}`} data-on={on}>
                 <div className="strat-head">
                   <div className="strat-name">
                     <span className={`chip ${tf === '1m' ? 'long' : 'short'}`} data-testid={`tf-badge-${tf}`}>{tfLabel(tf)}</span>
                     <span className="badge">자동 교체</span>
                     <b data-testid={`active-strategy-${tf}`}>{def.name}</b>
                   </div>
-                  <button
-                    className="ghost-btn small"
-                    type="button"
-                    data-testid={`strategy-picker-${tf}`}
-                    onClick={() => openPicker(tf)}
-                  >
-                    {pickerOpen === tf ? '닫기' : '기법 변경'}
-                  </button>
+                  <div className="tf-actions">
+                    <span className={`chip ${on ? 'long' : 'neutral'}`} data-testid={`tf-state-${tf}`}>{on ? '켜짐' : '꺼짐'}</span>
+                    <button
+                      className="switch mini"
+                      role="switch"
+                      aria-checked={on}
+                      aria-label={`${tfLabel(tf)} 매매기법 ${on ? '끄기' : '켜기'}`}
+                      data-testid={`tf-toggle-${tf}`}
+                      onClick={() => onToggleTf(tf)}
+                      type="button"
+                    >
+                      <i />
+                    </button>
+                    <button
+                      className="ghost-btn small"
+                      type="button"
+                      data-testid={`strategy-picker-${tf}`}
+                      onClick={() => openPicker(tf)}
+                    >
+                      {pickerOpen === tf ? '닫기' : '기법 변경'}
+                    </button>
+                  </div>
                 </div>
                 <div className="strat-tag">{def.tagline}</div>
                 <div className="metrics" style={{ marginTop: 6 }}>
@@ -210,12 +230,19 @@ export function Cockpit({ settings, engine, onToggleSymbol, onToggleAuto, onEmer
                     const sig = ch.signals[key];
                     const note = ch.waitNotes[key];
                     const holding = live.some((b) => b.symbol === key);
+                    const rowNote = holding
+                      ? on
+                        ? '보유 중'
+                        : '보유 중 · 청산만 감시'
+                      : !on
+                        ? '꺼짐 — 신규 진입 없음'
+                        : note ?? '대기';
                     return (
                       <div className="row compact" key={key}>
                         <div className="glyph" style={{ color: SYMBOLS[key].accent }}>{SYMBOLS[key].glyph}</div>
                         <div className="row-main">
                           <b>{SYMBOLS[key].name}</b>
-                          <span className="num">{holding ? '보유 중' : note ?? '대기'}</span>
+                          <span className="num" data-testid={`note-${tf}-${key}`}>{rowNote}</span>
                         </div>
                         <span className={`chip ${sig === 'long' ? 'long' : sig === 'short' ? 'short' : 'neutral'}`} data-testid={`sig-${tf}-${key}`}>
                           {holding ? `${live.filter((b) => b.symbol === key)[0]?.legs.length ?? 1}단` : sig ? (sig === 'long' ? '매수 자리' : '매도 자리') : '대기'}
@@ -271,9 +298,10 @@ export function Cockpit({ settings, engine, onToggleSymbol, onToggleAuto, onEmer
           <div className="inline-note" style={{ marginTop: 8 }}>
             <span>
               1분봉 채널과 5분봉 채널은 서로의 방향을 보지 않습니다. 각 분봉에서 그 분봉 전용 기법의 진입 자리가 나오면 바로
-              진입하고, 가격이 간격만큼 움직일 때마다 다리를 쌓습니다(개수 제한 없음 · 가용 마진 한도). 합산 수익이 빠른 목표나
-              추적선에 닿으면 전량 청산하며, 최근 8건 승률 50% 미만·3연패·손익비 0.85 미만이면 같은 분봉 풀에서 점수가 가장 높은
-              기법으로 즉시 바꿉니다(교체 후 10분 쿨다운).
+              진입하고, 가격이 간격만큼 움직일 때마다 다리를 쌓습니다(개수 제한 없음 · 가용 마진 한도). 수익은 고정 목표로 자르지 않고
+              최고 수익 대비 되돌림이나 모멘텀 꺾임에서 전량 청산하며, 최근 8건 승률 50% 미만·3연패·손익비 0.85 미만이면 같은 분봉 풀에서
+              점수가 가장 높은 기법으로 즉시 바꿉니다(교체 후 10분 쿨다운). 각 종목 카드에는 그 분봉이 지금 왜 대기 중인지(진입 자리 대기 ·
+              변동성 부족 · 증거금 부족)가 표시됩니다.
             </span>
           </div>
         </div>
@@ -391,8 +419,8 @@ export function Cockpit({ settings, engine, onToggleSymbol, onToggleAuto, onEmer
                       <div className="v num">{num(basket.totalVolume, 2)}</div>
                     </div>
                     <div>
-                      <div className="k">빠른 확정선</div>
-                      <div className="v num">{basket.quickUsd > 0 ? money(basket.quickUsd, 0) : '—'}</div>
+                      <div className="k">손절 한도</div>
+                      <div className="v num">{basket.slUsd > 0 ? money(basket.slUsd, 0) : '—'}</div>
                     </div>
                   </div>
                   <div className="bar">

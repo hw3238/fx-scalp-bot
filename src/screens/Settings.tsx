@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { AccountRef, AppSettings, HistoryEntry, LogEntry } from '../lib/types';
-import { SYMBOLS, spreadFor } from '../lib/types';
+import { SYMBOLS, spreadFor, tfOn } from '../lib/types';
 import type { useEngine } from '../lib/useEngine';
 import { checkSymbol, fetchAccount, MetaApiError } from '../lib/metaapi';
 import { legacySymbolWarnings, resolveBrokerSymbols, spreadText, SYMBOL_KEYS } from '../lib/symbols';
@@ -9,6 +9,7 @@ import { money, signedMoney, timeHM, holdMinutes } from '../lib/format';
 interface Props {
   settings: AppSettings;
   onChange: (patch: Partial<AppSettings>) => void;
+  onToggleTf: (tf: '1m' | '5m') => void;
   engine: ReturnType<typeof useEngine>;
   history: HistoryEntry[];
   logs: LogEntry[];
@@ -19,7 +20,7 @@ interface Props {
 const REGIONS = ['london', 'new-york', 'singapore'];
 const reasonLabel: Record<HistoryEntry['reason'], string> = { TP: '익절', TRAIL: '트레일링 청산', MOMENTUM: '모멘텀 청산', SL: '손절 한도', MANUAL: '수동 청산', TIME: '시간 청산' };
 
-export function Settings({ settings, onChange, engine, history, logs, notify, onToggleAuto }: Props) {
+export function Settings({ settings, onChange, onToggleTf, engine, history, logs, notify, onToggleAuto }: Props) {
   const [showToken, setShowToken] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null);
@@ -236,6 +237,48 @@ export function Settings({ settings, onChange, engine, history, logs, notify, on
         <div className="card">
           <div className="row" style={{ paddingTop: 0 }}>
             <div className="row-main">
+              <b>1분봉 매매기법</b>
+              <span>
+                {tfOn(settings, '1m')
+                  ? `켜짐 · ${engine.state.channels['1m'].strategy ? String(engine.channelStrategy('1m').name) : ''}`
+                  : '꺼짐 — 이 분봉은 신규·추가 진입을 하지 않고 열린 포지션 청산만 감시합니다'}
+              </span>
+            </div>
+            <button
+              className="switch"
+              role="switch"
+              aria-checked={tfOn(settings, '1m')}
+              aria-label="1분봉 매매기법"
+              data-testid="settings-tf-toggle-1m"
+              onClick={() => onToggleTf('1m')}
+              type="button"
+            >
+              <i />
+            </button>
+          </div>
+          <div className="row">
+            <div className="row-main">
+              <b>5분봉 매매기법</b>
+              <span>
+                {tfOn(settings, '5m')
+                  ? `켜짐 · ${engine.channelStrategy('5m').name}`
+                  : '꺼짐 — 이 분봉은 신규·추가 진입을 하지 않고 열린 포지션 청산만 감시합니다'}
+              </span>
+            </div>
+            <button
+              className="switch"
+              role="switch"
+              aria-checked={tfOn(settings, '5m')}
+              aria-label="5분봉 매매기법"
+              data-testid="settings-tf-toggle-5m"
+              onClick={() => onToggleTf('5m')}
+              type="button"
+            >
+              <i />
+            </button>
+          </div>
+          <div className="row">
+            <div className="row-main">
               <b>자동매매</b>
               <span>{settings.autoTrade ? `가동 중 · ${settings.pollSec}초마다 1분봉·5분봉 신호 확인` : '중지됨'}</span>
             </div>
@@ -268,7 +311,9 @@ export function Settings({ settings, onChange, engine, history, logs, notify, on
             </button>
           </div>
           <div className="hint">
-            v1.0.6은 다수 포지션 연속 진입이 기본입니다. 다리를 쌓을수록 평균 단가가 움직이므로, 합산 수익이 빠른 확정선(quickAtr)이나 추적선에 닿으면 그 자리에서 전량 청산합니다. 가용 증거금이 허용하는 만큼만 쌓습니다.
+            v1.0.7은 다수 포지션 연속 진입이 기본입니다. 다리를 쌓을수록 평균 단가가 움직이므로, 수익은 고정 목표로 자르지 않고 최고 수익 대비
+            되돌림(추적)이나 모멘텀 꺾임에서 전량 청산합니다. 무제한 레버리지 계좌에서도 랏은 잔고에 비례해 늘어나며(1단 명목 ≈ 잔고의 2.7배),
+            가용 증거금이 허용하는 만큼만 쌓습니다.
           </div>
         </div>
 
@@ -407,7 +452,7 @@ export function Settings({ settings, onChange, engine, history, logs, notify, on
         </details>
 
         <div className="inline-note" style={{ marginTop: 20, justifyContent: 'center' }}>
-          스캘프 FX 1.0.6 · MetaApi REST · FxPro-MT5(515860831) · GOLD·BITCOIN 실측 스프레드 · 1분봉·5분봉 독립 진입 · 다수 포지션 연속 진입
+          스캘프 FX 1.0.7 · MetaApi REST · FxPro-MT5(515860831) · GOLD·BITCOIN 실측 스프레드 · 1분봉·5분봉 독립 진입 · 다수 포지션 연속 진입 · 무제한 레버리지 반영
         </div>
       </div>
     </>

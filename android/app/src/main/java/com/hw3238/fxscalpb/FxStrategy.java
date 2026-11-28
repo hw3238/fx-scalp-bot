@@ -21,21 +21,21 @@ public final class FxStrategy {
     public static final String DEFAULT_5M = "m5-ema-pullback";
 
     /**
-     * {tp, sl, arm, be, trail, minAtrSpread, stackStepAtr, stackSpreadMult, quickTakeAtr, legRiskPct, maxCycleLossPct, maxHoldBars, cooldownBars}
-     * — 웹 풀과 동일한 값(실계좌 백테스트로 채택).
+     * {tp, sl, arm, be, trail, minAtrSpread, stackStepAtr, stackSpreadMult, legRiskPct, maxCycleLossPct, maxHoldBars, cooldownBars}
+     * — 웹 풀과 동일한 값. v1.0.7: 고정 익절(tp)·빠른 확정(quick)을 모두 없애고(tp 0), 변동성 게이트를 1분봉 1.2 · 5분봉 2.0 으로 낮췄다.
      */
     public static double[] params(String id) {
-        if ("m1-vwap-reversion".equals(id)) return new double[]{3.0, 1.5, 0.7, 0, 0.45, 4, 0.5, 2, 2.1, 0.25, 1.0, 45, 3};
-        if ("m1-bb-rsi-reversal".equals(id)) return new double[]{2.4, 0.8, 0.3, 0, 0.25, 8, 1.4, 2, 1.68, 0.25, 1.0, 45, 3};
-        if ("m1-ema-pullback".equals(id)) return new double[]{3.0, 1.5, 0.3, 0, 0.25, 6, 1.4, 2, 2.1, 0.25, 1.0, 60, 3};
-        if ("m1-donchian-breakout".equals(id)) return new double[]{2.0, 1.0, 0.7, 0, 0.45, 8, 0.5, 2, 1.4, 0.25, 1.0, 90, 4};
-        if ("m1-supertrend-flip".equals(id)) return new double[]{3.0, 1.5, 0.5, 0, 0.3, 8, 0.9, 2, 2.1, 0.25, 1.0, 120, 4};
-        if ("m5-ema-pullback".equals(id)) return new double[]{2.0, 1.0, 0.7, 0, 0.45, 8, 0.5, 2, 1.4, 0.25, 1.0, 24, 1};
-        if ("m5-bb-rsi-reversal".equals(id)) return new double[]{1.2, 1.5, 0.5, 0, 0.3, 8, 0.5, 2, 0.84, 0.25, 1.0, 24, 1};
-        if ("m5-donchian-breakout".equals(id)) return new double[]{3.0, 1.5, 0.3, 0, 0.25, 8, 0.5, 2, 2.1, 0.25, 1.0, 48, 1};
-        if ("m5-supertrend-flip".equals(id)) return new double[]{3.0, 1.5, 0.3, 0, 0.25, 8, 1.4, 2, 2.1, 0.25, 1.0, 48, 1};
-        if ("m5-vwap-reversion".equals(id)) return new double[]{1.2, 1.5, 0.7, 0, 0.45, 8, 0.9, 2, 0.84, 0.25, 1.0, 24, 1};
-        return new double[]{2.4, 0.8, 0.3, 0, 0.25, 8, 1.4, 2, 1.68, 0.25, 1.0, 45, 3};
+        if ("m1-vwap-reversion".equals(id)) return new double[]{0, 1.5, 0.7, 0, 0.45, 1.2, 0.5, 2, 0.25, 1.0, 45, 3};
+        if ("m1-bb-rsi-reversal".equals(id)) return new double[]{0, 0.8, 0.3, 0, 0.25, 1.2, 1.4, 2, 0.25, 1.0, 45, 3};
+        if ("m1-ema-pullback".equals(id)) return new double[]{0, 1.5, 0.3, 0, 0.25, 1.2, 1.4, 2, 0.25, 1.0, 60, 3};
+        if ("m1-donchian-breakout".equals(id)) return new double[]{0, 1.0, 0.7, 0, 0.45, 1.2, 0.5, 2, 0.25, 1.0, 90, 4};
+        if ("m1-supertrend-flip".equals(id)) return new double[]{0, 1.5, 0.5, 0, 0.3, 1.2, 0.9, 2, 0.25, 1.0, 120, 4};
+        if ("m5-ema-pullback".equals(id)) return new double[]{0, 1.0, 0.7, 0, 0.45, 2.0, 0.5, 2, 0.25, 1.0, 24, 1};
+        if ("m5-bb-rsi-reversal".equals(id)) return new double[]{0, 1.5, 0.5, 0, 0.3, 2.0, 0.5, 2, 0.25, 1.0, 24, 1};
+        if ("m5-donchian-breakout".equals(id)) return new double[]{0, 1.5, 0.3, 0, 0.25, 2.0, 0.5, 2, 0.25, 1.0, 48, 1};
+        if ("m5-supertrend-flip".equals(id)) return new double[]{0, 1.5, 0.3, 0, 0.25, 2.0, 1.4, 2, 0.25, 1.0, 48, 1};
+        if ("m5-vwap-reversion".equals(id)) return new double[]{0, 1.5, 0.7, 0, 0.45, 2.0, 0.9, 2, 0.25, 1.0, 24, 1};
+        return new double[]{0, 0.8, 0.3, 0, 0.25, 2.0, 1.4, 2, 0.25, 1.0, 45, 3};
     }
 
     public static boolean isKnown(String id) {
@@ -366,8 +366,9 @@ public final class FxStrategy {
      */
     public static Score score(String id, Series s, double spread, double contract) {
         double[] p = params(id);
+        // v1.0.7 파라미터 순서: {tp, sl, arm, be, trail, gate, step, spreadMult, legRisk, maxLoss, maxHold, cooldown}
         double tp = p[0], sl = p[1], arm = p[2], trail = p[4], gate = p[5], step = p[6], spreadMult = p[7];
-        double quick = p[8], legRisk = p[9], maxLoss = p[10], maxHold = p[11], cooldown = p[12];
+        double legRisk = p[8], maxLoss = p[9], maxHold = p[10], cooldown = p[11];
         int trades = 0, wins = 0;
         double gw = 0, gl = 0, net = 0;
         int i = 60;
@@ -386,7 +387,7 @@ public final class FxStrategy {
             }
             double basis = atr;
             double slDist = Math.max(sl * basis, spread * 2);
-            double tpDist = Math.max(tp * basis, spread * 2.5);
+            double tpDist = tp > 0 ? Math.max(tp * basis, spread * 2.5) : 0;
             int legs = 1;
             double baseLot = Math.max(0.01, Math.min(legRisk * 100, 1) / 10.0);
             double totalLot = baseLot;
@@ -404,7 +405,7 @@ public final class FxStrategy {
                 double tpPrice = side > 0 ? avg + tpDist : avg - tpDist;
                 double slPrice = side > 0 ? avg - slDist : avg + slDist;
                 boolean hitSl = side > 0 ? l <= slPrice : h >= slPrice;
-                boolean hitTp = side > 0 ? h >= tpPrice : l <= tpPrice;
+                boolean hitTp = tpDist > 0 && (side > 0 ? h >= tpPrice : l <= tpPrice);
                 double pnlClose = ((side > 0 ? c - avg : avg - c) - spread) * unit;
                 double fav = side > 0 ? h : l;
                 double pnlPeak = Math.max(peakPnl, ((side > 0 ? fav - avg : avg - fav) - spread) * unit);
@@ -426,11 +427,6 @@ public final class FxStrategy {
                 if (pnlPeak >= arm * basis * unit && pnlClose <= pnlPeak - trail * basis * unit) {
                     exit = c;
                     reason = "TRAIL";
-                    break;
-                }
-                if (pnlClose > 0 && pnlClose >= quick * basis * unit) {
-                    exit = c;
-                    reason = "FAST";
                     break;
                 }
                 if (j - startIdx >= maxHold) {

@@ -161,12 +161,38 @@ export function momentumBreak(candles: Candle[], side: 'long' | 'short'): boolea
 
 const round2 = (v: number) => Number(v.toFixed(2));
 
-/** 브로커가 돌려주는 레버리지가 비정상(0·무한대·과대)이면 표준 100배로 본다. */
-export function sanitizeLeverage(leverage: number): number {
-  return Number.isFinite(leverage) && leverage >= 1 && leverage <= 2000 ? leverage : 100;
+/**
+ * 이 이상이면 브로커가 "무제한 레버리지"로 본다 (v1.0.7).
+ * FxPro-MT5(515860831) account-information 은 `leverage: 2000000000` 을 돌려준다.
+ * v1.0.6 은 1~2000 밖이면 100배로 깎아 버려서, $15.96 계좌가 0.01랏 증거금($36.64)에 막혀 진입하지 못했다.
+ * v1.0.7 부터는 브로커가 준 레버리지를 그대로 쓴다(증거금이 사실상 0).
+ */
+export const LEVERAGE_UNLIMITED_MIN = 10000;
+
+export function isUnlimitedLeverage(leverage: number): boolean {
+  return Number.isFinite(leverage) && leverage >= LEVERAGE_UNLIMITED_MIN;
 }
 
-/** 1랏의 증거금 (명목가 / 레버리지) */
+/** 브로커가 돌려주는 레버리지를 그대로 쓴다. 값이 없거나 0·음수일 때만 표준 100배로 본다. */
+export function sanitizeLeverage(leverage: number): number {
+  return Number.isFinite(leverage) && leverage >= 1 ? leverage : 100;
+}
+
+/**
+ * 랏 산정에만 쓰는 유효 레버리지 (v1.0.7).
+ * 무제한 레버리지를 그대로 랏 계산에 넣으면 1단이 수백 랏이 되어 폭주하므로,
+ * 랏은 자본 기준(유효 30배 상당 = 1단 명목이 자본의 약 2.7배)으로 잡고
+ * 증거금 상한(capLotByMargin)에만 브로커 레버리지를 적용한다.
+ * $15.96 골드 → 0.01랏(최소 단위)에서 시작해 자본이 늘면 랏도 비례해 커진다.
+ */
+export const SIZING_LEVERAGE = 30;
+
+export function sizingLeverage(leverage: number): number {
+  const lev = sanitizeLeverage(leverage);
+  return isUnlimitedLeverage(lev) ? SIZING_LEVERAGE : lev;
+}
+
+/** 1랏의 증거금 (명목가 / 브로커 레버리지) — 무제한이면 사실상 0 */
 export function marginPerLot(symbol: SymbolKey, price: number, leverage: number): number {
   const meta = SYMBOLS[symbol];
   const lev = sanitizeLeverage(leverage);
@@ -185,15 +211,16 @@ export function lotsForBudget(symbol: SymbolKey, price: number, budget: number, 
 }
 
 /**
- * 자본 연동 첫 진입 랏 (마진 풀활용).
- * 가용 자본의 90%를 여섯 단 가중치(합 9.5)로 나눈 만큼을 1단에 싣는다.
- * 명목가 = 자본 같은 보수적 상한은 두지 않으며, 잔고가 커지면 랏도 그대로 커진다(복리).
+ * 자본 연동 첫 진입 랏 (자본 비례 · 복리).
+ * 가용 자본의 90%를 단수 가중치(합 10)로 나눈 만큼을 1단에 싣는다.
+ * 레버리지는 sizingLeverage 로 정규화한다 — 무제한 레버리지라도 1단이 자본의 약 2.7배 명목을 넘지 않는다.
+ * $15.96 골드 → 0.01랏, 자본이 2배가 되면 랏도 2배(최소 단위 0.01 아래로는 내려가지 않음).
  */
 export function dynamicBaseLot(symbol: SymbolKey, price: number, equity: number, leverage: number): number {
   const meta = SYMBOLS[symbol];
   if (!Number.isFinite(price) || price <= 0) return meta.minLot;
   const cap = Number.isFinite(equity) && equity > 0 ? equity : 10000;
-  const capacity = lotsForBudget(symbol, price, cap * MARGIN_USE, leverage);
+  const capacity = lotsForBudget(symbol, price, cap * MARGIN_USE, sizingLeverage(leverage));
   const raw = capacity / LEG_WEIGHT_SUM;
   const stepped = Math.floor(raw / meta.lotStep) * meta.lotStep;
   return Math.max(meta.minLot, round2(stepped));
@@ -212,7 +239,11 @@ export function lotForLeg(symbol: SymbolKey, legIndex: number, price: number, eq
   return lotFromBase(symbol, dynamicBaseLot(symbol, price, equity, leverage), legIndex);
 }
 
-/** 다음 단 랏을 지금 남은 가용 증거금 안으로 제한한다(주문 거절 방지). 감당 불가면 0. */
+/**
+ * 다음 단 랏을 지금 남은 가용 증거금 안으로 제한한다(주문 거절 방지). 감당 불가면 0.
+ * 무제한 레버리지 계좌는 0.01랏 증거금이 사실상 0이므로, 가용 마진이 0보다 크면 최소 단위를 막지 않는다
+ * (최종 판단은 브로커가 한다).
+ */
 export function capLotByMargin(
   symbol: SymbolKey,
   price: number,
@@ -221,7 +252,12 @@ export function capLotByMargin(
   leverage: number,
 ): number {
   const meta = SYMBOLS[symbol];
-  const affordable = lotsForBudget(symbol, price, Math.max(freeMargin, 0) * MARGIN_USE, leverage);
+  if (!Number.isFinite(price) || price <= 0) return 0;
+  if (!Number.isFinite(freeMargin) || freeMargin <= 0) return 0;
+  if (isUnlimitedLeverage(sanitizeLeverage(leverage))) {
+    return Math.max(meta.minLot, round2(Math.max(0, Number.isFinite(lot) ? lot : 0)));
+  }
+  const affordable = lotsForBudget(symbol, price, freeMargin * MARGIN_USE, leverage);
   if (affordable < meta.minLot) return 0;
   return Math.max(meta.minLot, round2(Math.min(lot, affordable)));
 }
@@ -264,8 +300,6 @@ export interface TrailPlan {
   beUsd: number;
   /** 본전 손절이 켜졌는지 */
   beOn: boolean;
-  /** 빠른 수익 확정선 (0 = 끔) */
-  quickUsd: number;
 }
 
 /** 기법별 청산 배수 (그 분봉 ATR 기준) */
@@ -282,12 +316,10 @@ export interface TrailingConfig {
   beAtr: number;
   /** 추적 손절 폭 — 최고 수익 대비 (0 = 트레일링 끔) */
   trailAtr: number;
-  /** 빠른 수익 확정선 — 이 수익(ATR 배수)에 닿으면 그 자리에서 전량 청산 (0 = 끔) */
-  quickAtr?: number;
 }
 
-/** v1.0.4까지의 기본 청산 배수 — 설정이 없으면 이 값을 쓴다. */
-export const DEFAULT_TRAILING: TrailingConfig = { tpAtr: 0, slAtr: 1.2, armAtr: 0.5, giveBackAtr: 0.3, beAtr: 0, trailAtr: 0, quickAtr: 0 };
+/** v1.0.7 기본 청산 배수 — 빠른 확정선은 폐지했다. */
+export const DEFAULT_TRAILING: TrailingConfig = { tpAtr: 0, slAtr: 1.2, armAtr: 0.5, giveBackAtr: 0.3, beAtr: 0, trailAtr: 0 };
 
 function clamp(v: number, lo: number, hi: number) {
   return Math.min(hi, Math.max(lo, v));
@@ -298,7 +330,7 @@ function clamp(v: number, lo: number, hi: number) {
  * - 가동선: 자본의 0.15% 와 cfg.armAtr × ATR 손익 중 큰 값. 이만큼 벌면 "끌고 가기" 시작.
  * - 되돌림: cfg.giveBackAtr × ATR 손익을 가동선의 25~60% 범위로 제한.
  * - 손절: cfg.slAtr × ATR 손익(최소 자본의 1.2%), 자본의 25%를 넘지 않게.
- * - 익절: cfg.tpAtr > 0 이면 그만큼 벌었을 때 바로 확정(v1.0.5 기법별 익절).
+ * - 익절: cfg.tpAtr > 0 이면 그만큼 벌었을 때 확정 — v1.0.7 은 모든 기법이 0(고정 목표 없음).
  * 즉, 잘 터질 때는 최고 수익을 계속 갱신하며 끌고 가고, 꺾여 되돌림이 나오면 그 자리에서 수익을 확정한다.
  */
 export function trailPlan(
@@ -328,7 +360,6 @@ export function trailPlan(
   const trailMult = Number.isFinite(cfg.trailAtr) && cfg.trailAtr > 0 ? cfg.trailAtr : 0;
   const giveBankUsd = trailMult > 0 ? atrUsd * trailMult : giveBackUsd;
   const beUsd = Number.isFinite(cfg.beAtr) && cfg.beAtr > 0 && atrUsd > 0 ? atrUsd * cfg.beAtr : 0;
-  const quickAtr = Number.isFinite(cfg.quickAtr) && (cfg.quickAtr ?? 0) > 0 ? (cfg.quickAtr as number) : 0;
   return {
     armUsd: round2(armUsd),
     giveBackUsd: round2(giveBankUsd),
@@ -337,7 +368,6 @@ export function trailPlan(
     armed,
     slUsd: round2(slUsd),
     tpUsd: cfg.tpAtr > 0 && atrUsd > 0 ? round2(atrUsd * cfg.tpAtr) : 0,
-    quickUsd: quickAtr > 0 && atrUsd > 0 ? round2(atrUsd * quickAtr) : 0,
     beUsd: round2(beUsd),
     beOn: beUsd > 0 && peakUsd >= beUsd,
   };
@@ -428,7 +458,6 @@ export function buildBaskets(
         armed: plan.armed,
         slUsd: plan.slUsd,
         tpUsd: plan.tpUsd,
-        quickUsd: plan.quickUsd,
         beUsd: plan.beUsd,
         beOn: plan.beOn,
         progress,
@@ -477,17 +506,15 @@ export function shouldAdd(
 export type BasketAction = 'TP' | 'TRAIL' | 'MOMENTUM' | 'SL' | null;
 
 /**
- * 청산 판단.
+ * 청산 판단 (v1.0.7). 고정 목표로 수익을 자르지 않는다.
  * 1) 손절 한도 → SL
- * 2) 기법 익절선 도달 → TP (v1.0.5)
+ * 2) 트레일링 기법 익절선(설정이 있을 때만) → TP — v1.0.7 은 모든 기법 tpAtr 0 이라 쓰지 않는다
  * 3) 가동선을 넘긴 뒤 최고 수익 대비 되돌림 → TRAIL (수익 확정)
  * 4) 가동선을 넘긴 뒤 모멘텀이 꺾임 → MOMENTUM (수익 확정)
  */
 export function basketAction(basket: Basket, momentumBroken = false): BasketAction {
   if (basket.pnl <= -basket.slUsd) return 'SL';
   if (basket.tpUsd > 0 && basket.pnl >= basket.tpUsd) return 'TP';
-  // 빠른 수익 확정 — 여러 다리의 합산이 목표에 닿으면 오래 끌지 않고 바로 닫는다.
-  if (basket.quickUsd > 0 && basket.pnl >= basket.quickUsd) return 'TRAIL';
   // 본전 손절: 이익이 beUsd 까지 갔다가 다시 0 아래로 돌아오면 그 자리에서 정리한다.
   if (basket.beOn && basket.pnl <= 0) return 'TRAIL';
   if (basket.armed && basket.pnl <= basket.trailPnl) return 'TRAIL';

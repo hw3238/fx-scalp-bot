@@ -65,8 +65,8 @@ interface VPos {
 const BASE: Record<SymbolKey, number> = { XAUUSD: 3645.37, BTCUSD: 59951.45, EURUSD: 1.09347 };
 const VOL: Record<SymbolKey, number> = { XAUUSD: 0.55, BTCUSD: 26, EURUSD: 0.00018 };
 /**
- * 가상 데모 캔들 변동폭 — 실계좌 1분봉의 ATR/스프레드 비율(골드 약 4배 · 비트코인 약 7.6배)에 맞춰
- * 변동성을 키웠다. v1.0.6 기법의 변동성 게이트(ATR ≥ 스프레드 × 4~8)를 통과해야 데모에서도 진입을 체험할 수 있다.
+ * 가상 데모 캔들 변동폭 — 실계좌 1분봉의 ATR/스프레드 비율(골드 약 1.5~4배 · 비트코인 약 2~7.6배)에 맞춰
+ * 변동성을 키웠다. v1.0.7 기법의 변동성 게이트(1분봉 1.2배 · 5분봉 2.0배)를 통과해야 데모에서도 진입을 체험할 수 있다.
  */
 const CANDLE_VOL: Record<SymbolKey, number> = { XAUUSD: 4.6, BTCUSD: 140, EURUSD: 0.0006 };
 

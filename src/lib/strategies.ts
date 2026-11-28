@@ -1,12 +1,18 @@
 import type { Candle } from './metaapi';
 import { SYMBOLS, type SymbolKey } from './types';
+import { capLotByMargin, dynamicBaseLot, isUnlimitedLeverage, lotFromBase, marginPerLot } from './strategy';
 
 /**
- * v1.0.6 매매기법 풀 — 1분봉 채널과 5분봉 채널을 완전히 분리한다.
+ * v1.0.7 매매기법 풀 — 1분봉·5분봉 채널 독립 (v1.0.6 구조 유지).
  *
- * v1.0.5 는 5분봉 방향(AND 필터)과 1분봉 트리거가 동시에 맞아야 진입했다.
- * v1.0.6 은 각 분봉마다 그 분봉 전용 고승률 기법을 따로 돌려, 해당 분봉에서 진입 자리가 나오면
- * 다른 분봉을 기다리지 않고 바로 진입한다. 청산(익절·손절·본전·추적)도 그 분봉의 ATR로 독립 관리한다.
+ * 각 분봉마다 그 분봉 전용 기법을 따로 돌려, 해당 분봉에서 진입 자리가 나오면
+ * 다른 분봉을 기다리지 않고 바로 진입한다. 청산(손절·본전·추적·모멘텀)도 그 분봉의 ATR로 독립 관리한다.
+ *
+ * v1.0.7 변경
+ *  1. 고정 익절선(tpAtr)과 빠른 확정선(quickTakeAtr)을 모두 없앴다 — 수익은 추적(arm→trail)과
+ *     모멘텀 꺾임으로만 확정한다(목표가에 잘리지 않고 꺾일 때까지 끌고 간다).
+ *  2. 변동성 게이트(minAtrSpread)를 실측에 맞춰 1분봉 1.2 · 5분봉 2.0 으로 낮췄다.
+ *     v1.0.6 의 4~8배는 실시간·주말 시장(GOLD365 1분봉 1.47배 · BITCOIN 5분봉 6.38배)에서 진입을 전부 막았다.
  *
  * 백테스트·실시간 승률 평가·자동 교체·Android 백그라운드 서비스가 모두 이 한 벌의 규칙을 공유한다.
  */
@@ -37,7 +43,11 @@ export interface StrategyParams {
   giveBackAtr: number;
   /** 신호가 안 맞으면 이 봉 수 뒤 시간청산 (그 분봉 기준) */
   maxHoldBars: number;
-  /** 변동성이 스프레드의 이 배수 이상일 때만 진입 (스프레드 잠식 방지) */
+  /**
+   * 변동성이 스프레드의 이 배수 이상일 때만 진입 (스프레드 잠식 방지).
+   * v1.0.7: 실계좌 실측(1분봉 ATR 1.47~2.06배 · 5분봉 3.32~6.38배)에 맞춰 1분봉 1.2 · 5분봉 2.0 으로 낮췄다.
+   * v1.0.6 의 4~8배는 주말·실시간 시장에서 모든 진입을 막았다.
+   */
   minAtrSpread: number;
   /** 청산 후 이 봉 수 동안 재진입 금지 */
   cooldownBars: number;
@@ -53,8 +63,6 @@ export interface StrategyParams {
   legRiskPct: number;
   /** 한 사이클의 합산 손실이 이만큼(자본 대비 %)이면 전량 청산 */
   maxCycleLossPct: number;
-  /** 사이클 합산 순수익이 이익권에 들어온 뒤 이만큼(ATR) 벌면 즉시 청산 (빠른 회전) */
-  quickTakeAtr: number;
 }
 
 export interface StrategyDef {
@@ -77,7 +85,7 @@ export const STRATEGIES_1M: StrategyDef[] = [
     name: '1분봉 VWAP 이격 회귀',
     short: 'VWAP 회귀',
     tagline: '1분봉이 세션 VWAP에서 1.8σ 벗어나고 RSI가 극단일 때 평균으로 회귀',
-    params: { tpAtr: 3.0, slAtr: 1.5, armAtr: 0.7, giveBackAtr: 0.3, maxHoldBars: 45, minAtrSpread: 4, cooldownBars: 3, beAtr: 0, trailAtr: 0.45, stackStepAtr: 0.5, stackSpreadMult: 2, legRiskPct: 0.25, maxCycleLossPct: 1.0, quickTakeAtr: 2.1 },
+    params: { tpAtr: 0, slAtr: 1.5, armAtr: 0.7, giveBackAtr: 0.3, maxHoldBars: 45, minAtrSpread: 1.2, cooldownBars: 3, beAtr: 0, trailAtr: 0.45, stackStepAtr: 0.5, stackSpreadMult: 2, legRiskPct: 0.25, maxCycleLossPct: 1.0 },
   },
   {
     id: 'm1-bb-rsi-reversal',
@@ -85,7 +93,7 @@ export const STRATEGIES_1M: StrategyDef[] = [
     name: '1분봉 볼린저(20,2)+RSI 반전',
     short: '볼린저+RSI',
     tagline: '1분봉 밴드 이탈 뒤 안쪽으로 되돌리는 첫 봉에 진입',
-    params: { tpAtr: 2.4, slAtr: 0.8, armAtr: 0.3, giveBackAtr: 0.28, maxHoldBars: 45, minAtrSpread: 8, cooldownBars: 3, beAtr: 0, trailAtr: 0.25, stackStepAtr: 1.4, stackSpreadMult: 2, legRiskPct: 0.25, maxCycleLossPct: 1.0, quickTakeAtr: 1.68 },
+    params: { tpAtr: 0, slAtr: 0.8, armAtr: 0.3, giveBackAtr: 0.28, maxHoldBars: 45, minAtrSpread: 1.2, cooldownBars: 3, beAtr: 0, trailAtr: 0.25, stackStepAtr: 1.4, stackSpreadMult: 2, legRiskPct: 0.25, maxCycleLossPct: 1.0 },
   },
   {
     id: 'm1-ema-pullback',
@@ -93,7 +101,7 @@ export const STRATEGIES_1M: StrategyDef[] = [
     name: '1분봉 EMA20 눌림 반등',
     short: 'EMA 눌림목',
     tagline: '1분봉 EMA9>21·EMA20>50 추세에서 EMA20 눌림 뒤 반등 봉에 진입',
-    params: { tpAtr: 3.0, slAtr: 1.5, armAtr: 0.3, giveBackAtr: 0.32, maxHoldBars: 60, minAtrSpread: 6, cooldownBars: 3, beAtr: 0, trailAtr: 0.25, stackStepAtr: 1.4, stackSpreadMult: 2, legRiskPct: 0.25, maxCycleLossPct: 1.0, quickTakeAtr: 2.1 },
+    params: { tpAtr: 0, slAtr: 1.5, armAtr: 0.3, giveBackAtr: 0.32, maxHoldBars: 60, minAtrSpread: 1.2, cooldownBars: 3, beAtr: 0, trailAtr: 0.25, stackStepAtr: 1.4, stackSpreadMult: 2, legRiskPct: 0.25, maxCycleLossPct: 1.0 },
   },
   {
     id: 'm1-donchian-breakout',
@@ -101,7 +109,7 @@ export const STRATEGIES_1M: StrategyDef[] = [
     name: '1분봉 Donchian 돌파',
     short: '돌파 모멘텀',
     tagline: '1분봉 20봉 고저 돌파 + EMA 정렬로 추세를 따라간다',
-    params: { tpAtr: 2.0, slAtr: 1.0, armAtr: 0.7, giveBackAtr: 0.4, maxHoldBars: 90, minAtrSpread: 8, cooldownBars: 4, beAtr: 0, trailAtr: 0.45, stackStepAtr: 0.5, stackSpreadMult: 2, legRiskPct: 0.25, maxCycleLossPct: 1.0, quickTakeAtr: 1.4 },
+    params: { tpAtr: 0, slAtr: 1.0, armAtr: 0.7, giveBackAtr: 0.4, maxHoldBars: 90, minAtrSpread: 1.2, cooldownBars: 4, beAtr: 0, trailAtr: 0.45, stackStepAtr: 0.5, stackSpreadMult: 2, legRiskPct: 0.25, maxCycleLossPct: 1.0 },
   },
   {
     id: 'm1-supertrend-flip',
@@ -109,7 +117,7 @@ export const STRATEGIES_1M: StrategyDef[] = [
     name: '1분봉 슈퍼트렌드 전환',
     short: '슈퍼트렌드',
     tagline: '1분봉 슈퍼트렌드(10,3)가 방향을 바꾸는 첫 봉에 진입',
-    params: { tpAtr: 3.0, slAtr: 1.5, armAtr: 0.5, giveBackAtr: 0.35, maxHoldBars: 120, minAtrSpread: 8, cooldownBars: 4, beAtr: 0, trailAtr: 0.3, stackStepAtr: 0.9, stackSpreadMult: 2, legRiskPct: 0.25, maxCycleLossPct: 1.0, quickTakeAtr: 2.1 },
+    params: { tpAtr: 0, slAtr: 1.5, armAtr: 0.5, giveBackAtr: 0.35, maxHoldBars: 120, minAtrSpread: 1.2, cooldownBars: 4, beAtr: 0, trailAtr: 0.3, stackStepAtr: 0.9, stackSpreadMult: 2, legRiskPct: 0.25, maxCycleLossPct: 1.0 },
   },
 ];
 
@@ -124,7 +132,7 @@ export const STRATEGIES_5M: StrategyDef[] = [
     name: '5분봉 EMA20 눌림 반등',
     short: 'EMA 눌림목',
     tagline: '5분봉 EMA9>21·EMA20>50 추세에서 EMA20 눌림 뒤 반등 봉에 진입',
-    params: { tpAtr: 2.0, slAtr: 1.0, armAtr: 0.7, giveBackAtr: 0.32, maxHoldBars: 24, minAtrSpread: 8, cooldownBars: 1, beAtr: 0, trailAtr: 0.45, stackStepAtr: 0.5, stackSpreadMult: 2, legRiskPct: 0.25, maxCycleLossPct: 1.0, quickTakeAtr: 1.4 },
+    params: { tpAtr: 0, slAtr: 1.0, armAtr: 0.7, giveBackAtr: 0.32, maxHoldBars: 24, minAtrSpread: 2.0, cooldownBars: 1, beAtr: 0, trailAtr: 0.45, stackStepAtr: 0.5, stackSpreadMult: 2, legRiskPct: 0.25, maxCycleLossPct: 1.0 },
   },
   {
     id: 'm5-bb-rsi-reversal',
@@ -132,7 +140,7 @@ export const STRATEGIES_5M: StrategyDef[] = [
     name: '5분봉 볼린저(20,2)+RSI 반전',
     short: '볼린저+RSI',
     tagline: '5분봉 밴드 이탈 뒤 안쪽으로 되돌리는 첫 봉에 진입',
-    params: { tpAtr: 1.2, slAtr: 1.5, armAtr: 0.5, giveBackAtr: 0.28, maxHoldBars: 24, minAtrSpread: 8, cooldownBars: 1, beAtr: 0, trailAtr: 0.3, stackStepAtr: 0.5, stackSpreadMult: 2, legRiskPct: 0.25, maxCycleLossPct: 1.0, quickTakeAtr: 0.84 },
+    params: { tpAtr: 0, slAtr: 1.5, armAtr: 0.5, giveBackAtr: 0.28, maxHoldBars: 24, minAtrSpread: 2.0, cooldownBars: 1, beAtr: 0, trailAtr: 0.3, stackStepAtr: 0.5, stackSpreadMult: 2, legRiskPct: 0.25, maxCycleLossPct: 1.0 },
   },
   {
     id: 'm5-donchian-breakout',
@@ -140,7 +148,7 @@ export const STRATEGIES_5M: StrategyDef[] = [
     name: '5분봉 Donchian 돌파',
     short: '돌파 모멘텀',
     tagline: '5분봉 20봉 고저 돌파 + EMA 정렬로 추세를 따라간다',
-    params: { tpAtr: 3.0, slAtr: 1.5, armAtr: 0.3, giveBackAtr: 0.4, maxHoldBars: 48, minAtrSpread: 8, cooldownBars: 1, beAtr: 0, trailAtr: 0.25, stackStepAtr: 0.5, stackSpreadMult: 2, legRiskPct: 0.25, maxCycleLossPct: 1.0, quickTakeAtr: 2.1 },
+    params: { tpAtr: 0, slAtr: 1.5, armAtr: 0.3, giveBackAtr: 0.4, maxHoldBars: 48, minAtrSpread: 2.0, cooldownBars: 1, beAtr: 0, trailAtr: 0.25, stackStepAtr: 0.5, stackSpreadMult: 2, legRiskPct: 0.25, maxCycleLossPct: 1.0 },
   },
   {
     id: 'm5-supertrend-flip',
@@ -148,7 +156,7 @@ export const STRATEGIES_5M: StrategyDef[] = [
     name: '5분봉 슈퍼트렌드 전환',
     short: '슈퍼트렌드',
     tagline: '5분봉 슈퍼트렌드(10,3)가 방향을 바꾸는 첫 봉에 진입',
-    params: { tpAtr: 3.0, slAtr: 1.5, armAtr: 0.3, giveBackAtr: 0.35, maxHoldBars: 48, minAtrSpread: 8, cooldownBars: 1, beAtr: 0, trailAtr: 0.25, stackStepAtr: 1.4, stackSpreadMult: 2, legRiskPct: 0.25, maxCycleLossPct: 1.0, quickTakeAtr: 2.1 },
+    params: { tpAtr: 0, slAtr: 1.5, armAtr: 0.3, giveBackAtr: 0.35, maxHoldBars: 48, minAtrSpread: 2.0, cooldownBars: 1, beAtr: 0, trailAtr: 0.25, stackStepAtr: 1.4, stackSpreadMult: 2, legRiskPct: 0.25, maxCycleLossPct: 1.0 },
   },
   {
     id: 'm5-vwap-reversion',
@@ -156,7 +164,7 @@ export const STRATEGIES_5M: StrategyDef[] = [
     name: '5분봉 VWAP 이격 회귀',
     short: 'VWAP 회귀',
     tagline: '5분봉이 세션 VWAP에서 1.8σ 벗어나고 RSI가 극단일 때 평균으로 회귀',
-    params: { tpAtr: 1.2, slAtr: 1.5, armAtr: 0.7, giveBackAtr: 0.3, maxHoldBars: 24, minAtrSpread: 8, cooldownBars: 1, beAtr: 0, trailAtr: 0.45, stackStepAtr: 0.9, stackSpreadMult: 2, legRiskPct: 0.25, maxCycleLossPct: 1.0, quickTakeAtr: 0.84 },
+    params: { tpAtr: 0, slAtr: 1.5, armAtr: 0.7, giveBackAtr: 0.3, maxHoldBars: 24, minAtrSpread: 2.0, cooldownBars: 1, beAtr: 0, trailAtr: 0.45, stackStepAtr: 0.9, stackSpreadMult: 2, legRiskPct: 0.25, maxCycleLossPct: 1.0 },
   },
 ];
 
@@ -546,6 +554,116 @@ export function lastClosedIndex(candles: Candle[]): number {
   return candles.length >= 2 ? candles.length - 2 : -1;
 }
 
+// ── 진입 진단 (v1.0.7) ─────────────────────────────────────────────────
+
+/**
+ * 변동성 게이트 — 그 분봉·그 기법에 걸리는 최소 ATR/스프레드 배수.
+ * 가상 데모는 합성 캔들의 변동성이 작아 체험을 위해 3배까지만 요구한다.
+ */
+export function gateOf(def: StrategyDef, virtual = false): number {
+  return virtual ? Math.min(def.params.minAtrSpread, 3) : def.params.minAtrSpread;
+}
+
+export type EntryState = 'ready' | 'signal' | 'trend' | 'data' | 'volatility' | 'margin';
+
+export interface EntryDiagnosis {
+  ready: boolean;
+  state: EntryState;
+  /** 화면에 그대로 보이는 대기 사유 */
+  note: string;
+  side: 'long' | 'short' | null;
+  atr: number;
+  /** ATR ÷ 왕복 스프레드 (게이트 판정값) */
+  ratio: number;
+  gate: number;
+  price: number;
+  /** 지금 낼 수 있는 랏 (ready 가 아니면 0) */
+  lot: number;
+}
+
+export interface EntryInput {
+  symbol: SymbolKey;
+  def: StrategyDef;
+  ind: TfIndicators;
+  /** 왕복 스프레드 (가격 단위) */
+  spread: number;
+  equity: number;
+  freeMargin: number;
+  /** 브로커가 준 레버리지 — 무제한(2,000,000,000)도 그대로 넘긴다 */
+  leverage: number;
+  virtual?: boolean;
+}
+
+const usd = (v: number) => (Number.isFinite(v) ? `$${v.toFixed(2)}` : '—');
+
+/**
+ * 한 종목·한 분봉 채널이 지금 진입할 수 있는지, 못 한다면 왜인지 한 곳에서 판정한다.
+ * 화면의 대기 사유(진입 자리 대기 · 변동성 부족 · 증거금 부족)와 실제 주문이 같은 계산을 쓰도록
+ * 진입 실행과 진단을 이 함수 하나로 모았다.
+ */
+export function diagnoseEntry(input: EntryInput): EntryDiagnosis {
+  const { symbol, def, ind, spread, equity, freeMargin, leverage } = input;
+  const gate = gateOf(def, input.virtual);
+  const idx = ind.n - 2;
+  const base = { ready: false, side: null, atr: 0, ratio: 0, gate, price: 0, lot: 0 } as EntryDiagnosis;
+  if (idx < 1) return { ...base, state: 'data', note: '지표 준비 중' };
+  const detail = signalAt(def, ind, idx);
+  const atr = ind.atr[idx];
+  const close = ind.close[idx];
+  if (!Number.isFinite(atr) || atr <= 0 || !Number.isFinite(close)) {
+    return { ...base, state: 'data', side: detail.side, note: '지표 준비 중' };
+  }
+  const ratio = spread > 0 ? atr / spread : 99;
+  if (!detail.side) {
+    return {
+      ...base,
+      state: detail.trend === 'flat' ? 'trend' : 'signal',
+      atr,
+      ratio,
+      price: close,
+      note: detail.trend !== 'flat' ? '진입 자리 대기' : '추세 확인 중',
+    };
+  }
+  if (ratio < gate) {
+    return {
+      ...base,
+      state: 'volatility',
+      side: detail.side,
+      atr,
+      ratio,
+      price: close,
+      note: `변동성 부족 (ATR ${ratio.toFixed(1)}× 스프레드 < 기준 ${gate}×)`,
+    };
+  }
+  const wanted = lotFromBase(symbol, dynamicBaseLot(symbol, close, equity, leverage), 0);
+  const lot = capLotByMargin(symbol, close, wanted, freeMargin, leverage);
+  if (!(lot > 0)) {
+    const minLot = SYMBOLS[symbol].minLot;
+    const need = marginPerLot(symbol, close, leverage) * minLot;
+    return {
+      ...base,
+      state: 'margin',
+      side: detail.side,
+      atr,
+      ratio,
+      price: close,
+      note: `증거금 부족 (최소 ${minLot}랏 ${usd(need)} 필요 · 가용 ${usd(freeMargin)})`,
+    };
+  }
+  const levNote = isUnlimitedLeverage(leverage) ? ' · 무제한 레버리지' : '';
+  return {
+    ready: true,
+    state: 'ready',
+    side: detail.side,
+    atr,
+    ratio,
+    gate,
+    price: close,
+    lot,
+    note: `${detail.side === 'long' ? '매수' : '매도'} 자리 · ${lot}랏${levNote}`,
+  };
+}
+
 /** 1분봉에서 5분봉을 합성한다(5분 경계 정렬). */
 export function aggregateTo5m(m1: Candle[]): Candle[] {
   const out: Candle[] = [];
@@ -684,7 +802,7 @@ export interface BacktestOptions {
   riskPct?: number;
   /** 백테스트 시작 인덱스(워밍업 이후) */
   warmup?: number;
-  /** wave = 다수 포지션 연속 진입 + 빠른 수익 일괄 청산 (v1.0.6 기본) · single = 1회 진입 */
+  /** wave = 다수 포지션 연속 진입 + 수익 추적 일괄 청산 (기본) · single = 1회 진입 */
   mode?: 'wave' | 'single';
 }
 
@@ -703,7 +821,7 @@ export interface StrategyStats extends PoolScore {
   avgLegs?: number;
   /** 사이클 최대 다리 수 */
   maxLegs?: number;
-  /** 청산 사유별 사이클 수 (FAST = 빠른 수익 확정) */
+  /** 청산 사유별 사이클 수 (TRAIL = 추적·모멘텀에 따른 수익 확정) */
   fastExits?: number;
 }
 
@@ -778,7 +896,7 @@ export function simulateStrategy(
     const bar = candles[i];
     if (open) {
       const hitSl = open.side === 'long' ? bar.l <= open.sl : bar.h >= open.sl;
-      const hitTp = open.side === 'long' ? bar.h >= open.tp : bar.l <= open.tp;
+      const hitTp = open.tp > 0 && (open.side === 'long' ? bar.h >= open.tp : bar.l <= open.tp);
       let exit = 0;
       let reason = '';
       if (hitSl) {
@@ -819,7 +937,8 @@ export function simulateStrategy(
     const entry = next.o;
     if (!Number.isFinite(entry) || entry <= 0) continue;
     const slDist = Math.max(params.slAtr * basisAtr, spread * 2);
-    const tpDist = Math.max(params.tpAtr * basisAtr, spread * 2.5);
+    // v1.0.7: 고정 목표(tpAtr)는 0 — 고정 익절 없이 손절·추적·시간으로만 청산한다.
+    const tpDist = params.tpAtr > 0 ? Math.max(params.tpAtr * basisAtr, spread * 2.5) : 0;
     const riskUsd = equity0 * riskPct;
     const rawLot = riskUsd / (slDist * contract);
     const maxLot = (equity * 0.3 * 100) / (entry * contract);
@@ -832,7 +951,7 @@ export function simulateStrategy(
       entryIdx: i + 1,
       lot,
       sl: sig.side === 'long' ? entry - slDist : entry + slDist,
-      tp: sig.side === 'long' ? entry + tpDist : entry - tpDist,
+      tp: tpDist > 0 ? (sig.side === 'long' ? entry + tpDist : entry - tpDist) : 0,
       cost: spread,
       basis: basisAtr,
       best: entry,
@@ -879,13 +998,14 @@ export function simulateStrategy(
 }
 
 /**
- * v1.0.6 다수 포지션 연속 진입 + 빠른 수익 일괄 청산 시뮬레이션.
+ * v1.0.7 다수 포지션 연속 진입 + 수익 추적 일괄 청산 시뮬레이션.
  *
  * 한 번에 한 사이클만 운용한다(같은 분봉·종목). 사이클 안에서는
  *  - 진입 신호가 나오면 첫 다리를 다음 봉 시가에 연다.
  *  - 가격이 `max(stackStepAtr×ATR, 스프레드×stackSpreadMult)` 만큼 움직일 때마다 다리를 계속 쌓는다.
  *    개수 상한은 두지 않고 가용 마진(자본 30% · 100배)이 허용하는 만큼만 쌓는다.
- *  - 합산 순수익이 빠른 목표(quickTakeAtr)나 추적 손절에 닿으면 그 자리에서 전량 청산하고 다음 사이클로 넘어간다.
+ *  - 고정 익절·빠른 확정선은 없다. 합산 순수익이 추적 손절(arm → trail)이나 모멘텀 꺾임에 닿으면
+ *    그 자리에서 전량 청산하고 다음 사이클로 넘어간다.
  *  - 합산 손실이 maxCycleLossPct 를 넘으면 전량 청산한다(사이클 손실 상한).
  */
 export function simulateCycle(
@@ -918,7 +1038,7 @@ export function simulateCycle(
   let startIdx = 0;
 
   const cycles: { pnl: number; holdMin: number; reason: string; legs: number }[] = [];
-  const reasons: Record<string, number> = { TP: 0, FAST: 0, TRAIL: 0, SL: 0, TIME: 0 };
+  const reasons: Record<string, number> = { TP: 0, TRAIL: 0, SL: 0, TIME: 0 };
 
   const closeCycle = (exit: number, reason: string, barIndex: number) => {
     if (!side || legs.length === 0) return;
@@ -944,12 +1064,12 @@ export function simulateCycle(
       const totalLot = legs.reduce((a, l) => a + l.lot, 0);
       const unit = contract * totalLot;
       const avg = legs.reduce((a, l) => a + l.entry * l.lot, 0) / (totalLot || 1);
-      const tpDist = Math.max(params.tpAtr * basis, spread * 2.5);
+      const tpDist = params.tpAtr > 0 ? Math.max(params.tpAtr * basis, spread * 2.5) : 0;
       const slDist = Math.max(params.slAtr * basis, spread * 2);
-      const tpPrice = side === 'long' ? avg + tpDist : avg - tpDist;
+      const tpPrice = tpDist > 0 ? (side === 'long' ? avg + tpDist : avg - tpDist) : 0;
       const slPrice = side === 'long' ? avg - slDist : avg + slDist;
       const hitSl = side === 'long' ? bar.l <= slPrice : bar.h >= slPrice;
-      const hitTp = side === 'long' ? bar.h >= tpPrice : bar.l <= tpPrice;
+      const hitTp = tpPrice > 0 && (side === 'long' ? bar.h >= tpPrice : bar.l <= tpPrice);
       const pnlAt = (p: number) => ((side === 'long' ? p - avg : avg - p) - spread) * unit;
       const pnlClose = pnlAt(bar.c);
       const fav = side === 'long' ? bar.h : bar.l;
@@ -963,8 +1083,6 @@ export function simulateCycle(
         closeCycle(bar.c, 'SL', i);
       } else if (pnlPeak >= params.armAtr * basis * unit && pnlClose <= pnlPeak - params.trailAtr * basis * unit) {
         closeCycle(bar.c, 'TRAIL', i);
-      } else if (pnlClose > 0 && pnlClose >= params.quickTakeAtr * basis * unit) {
-        closeCycle(bar.c, 'FAST', i);
       } else if (i - startIdx >= params.maxHoldBars) {
         closeCycle(bar.c, 'TIME', i);
       } else {
@@ -1039,7 +1157,7 @@ export function simulateCycle(
     samples: n,
     avgLegs: Number((cycles.length ? cycles.reduce((a, t) => a + t.legs, 0) / cycles.length : 0).toFixed(2)),
     maxLegs: cycles.reduce((a, t) => Math.max(a, t.legs), 0),
-    fastExits: (reasons.FAST ?? 0) + (reasons.TRAIL ?? 0),
+    fastExits: reasons.TRAIL ?? 0,
   };
 }
 

@@ -45,3 +45,13 @@ export function holdMinutes(from: number, to: number): string {
   if (m < 60) return `${m}분`;
   return `${Math.floor(m / 60)}시간 ${m % 60}분`;
 }
+
+/**
+ * 계좌 레버리지 표기 — 브로커가 주는 값을 그대로 보여 준다.
+ * FxPro 무제한 레버리지(2,000,000,000)는 `1:무제한` 으로 표기한다.
+ */
+export function leverageText(leverage: number): string {
+  if (!Number.isFinite(leverage) || leverage < 1) return '—';
+  if (leverage >= 10000) return '무제한 (1:∞)';
+  return `1:${Math.round(leverage).toLocaleString('en-US')}`;
+}

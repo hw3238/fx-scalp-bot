@@ -1,7 +1,7 @@
 export type SymbolKey = 'XAUUSD' | 'BTCUSD' | 'EURUSD';
 
 /** 앱 버전 표기 (화면·설정·리포트 공통) */
-export const APP_VERSION = '1.0.6';
+export const APP_VERSION = '1.0.7';
 
 export type ConnectionState = 'idle' | 'connecting' | 'online' | 'error' | 'unconfigured';
 
@@ -130,10 +130,8 @@ export interface Basket {
   armed: boolean;
   /** 엔진이 계산한 손절 한도 */
   slUsd: number;
-  /** 기법 익절선 (0 = 고정 익절 없음) */
+  /** 기법 익절선 (0 = 고정 익절 없음 — v1.0.7 은 항상 0) */
   tpUsd: number;
-  /** 빠른 수익 확정선 (0 = 끔) — 이 수익에 닿으면 그 자리에서 전량 청산 */
-  quickUsd: number;
   /** 본전 손절이 켜지는 이익 */
   beUsd: number;
   /** 본전 손절이 켜졌는지 */
@@ -202,8 +200,18 @@ export interface AppSettings {
   useWeekendSymbol: boolean;
   pollSec: number;
   autoTrade: boolean;
+  /** 1분봉 채널 사용 (v1.0.7 — 끄면 그 분봉의 신규·추가 진입이 즉시 멈춘다) */
+  enable1m: boolean;
+  /** 5분봉 채널 사용 */
+  enable5m: boolean;
   /** 다수 포지션 연속 진입(물타기·피라미딩) — v1.0.6 기본 켜짐, 개수 제한 없음(마진 한도) */
   stacking: boolean;
+}
+
+/** 분봉 채널이 켜져 있는지 — 저장된 옛 설정(값 없음)은 켜짐으로 본다. */
+export function tfOn(settings: AppSettings, tf: '1m' | '5m'): boolean {
+  const v = tf === '1m' ? settings.enable1m : settings.enable5m;
+  return v !== false;
 }
 
 export const DEFAULT_ACCOUNT: AccountRef = {
@@ -225,6 +233,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   useWeekendSymbol: true,
   pollSec: 3,
   autoTrade: false,
+  enable1m: true,
+  enable5m: true,
   stacking: true,
 };
 

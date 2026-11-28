@@ -1,5 +1,5 @@
 import v105 from '../data/backtest-v105.json';
-import v106 from '../data/backtest-v106.json';
+import v107 from '../data/backtest-v107.json';
 import { POOLS, STRATEGY_BY_ID, TIMEFRAMES, type PoolScore, type StrategyId, type SwitchRecord, type Timeframe } from '../lib/strategies';
 import { timeHM } from '../lib/format';
 import { APP_VERSION } from '../lib/types';
@@ -28,7 +28,7 @@ interface SymbolRowV106 {
   maxLegs?: number;
   reasons: Record<string, number>;
 }
-const v106Data = v106 as unknown as {
+const v106Data = v107 as unknown as {
   generatedAt: string;
   window: { from: string; to: string };
   datasets: { symbol: string; brokerSymbol: string; spread: number; m1: number; m5: number }[];
@@ -57,12 +57,12 @@ export function Report({ channels }: Props) {
       <div className="fade-in">
         <div className="card">
           <span className="badge">현재 엔진 · v{APP_VERSION}</span>
-          <h3 style={{ marginTop: 10 }}>1분봉 · 5분봉 독립 진입 · 다수 포지션 연속 진입 + 빠른 수익 청산</h3>
+          <h3 style={{ marginTop: 10 }}>1분봉 · 5분봉 독립 진입 · 다수 포지션 연속 진입 · 수익 추적 청산</h3>
           <p className="note" style={{ marginBottom: 0 }}>
             1분봉 채널과 5분봉 채널이 서로의 방향을 보지 않고 각자의 고승률 기법으로 진입합니다. 진입 뒤 가격이 간격만큼
-            움직일 때마다 다리를 계속 쌓고(개수 상한 없음 · 가용 마진 한도), 합산 수익이 빠른 목표나 추적선에 닿으면 그 자리에서
-            전량 청산해 다음 사이클로 넘어갑니다. 최근 8건 승률 50% 아래·3연패·손익비 급락이면 같은 분봉 풀에서 점수가 가장
-            높은 기법으로 즉시 교체합니다.
+            움직일 때마다 다리를 계속 쌓고(개수 상한 없음 · 가용 마진 한도), 수익은 고정 목표로 자르지 않고 최고 수익 대비 되돌림(추적)이나
+            모멘텀 꺾임에서 그 자리에서 전량 청산해 다음 사이클로 넘어갑니다. 채널마다 켜고 끌 수 있고, 끈 분봉은 열린 포지션 청산만
+            감시합니다. 최근 8건 승률 50% 아래·3연패·손익비 급락이면 같은 분봉 풀에서 점수가 가장 높은 기법으로 즉시 교체합니다.
           </p>
         </div>
 
@@ -71,7 +71,7 @@ export function Report({ channels }: Props) {
             <div className="section-title">{tfName(tf)} 전용 풀 · 실측 백테스트</div>
             <div className="card" data-testid={`v106-pool-${tf}`}>
               <div className="note" style={{ marginTop: 0 }}>
-                {period} · {tf === '1m' ? `1분봉 ${v106Data.datasets[0].m1.toLocaleString()}봉` : `5분봉 ${v106Data.datasets[0].m5.toLocaleString()}봉`} · 4종목 합산 · 왕복 스프레드 차감 · 다수 진입 + 빠른 청산
+                {period} · {tf === '1m' ? `1분봉 ${v106Data.datasets[0].m1.toLocaleString()}봉` : `5분봉 ${v106Data.datasets[0].m5.toLocaleString()}봉`} · 4종목 합산 · 왕복 스프레드 차감 · 다수 진입 + 추적 청산
               </div>
               {v106Data.pools[tf].map((r) => {
                 const def = STRATEGY_BY_ID[r.id as StrategyId];
@@ -98,7 +98,7 @@ export function Report({ channels }: Props) {
               <p className="note">
                 다리 1개 위험 자본 0.25% · 사이클 손실 상한 1.0% · 체결은 신호 다음 봉 시가 · 비용은 FxPro 실계좌 실측 왕복
                 스프레드(골드 $0.34 · 주말 GOLD365 $0.45 · 비트코인 $15.00 · 유로 0.00007) 전액입니다. 변동성(ATR)이 스프레드의
-                기준 배수보다 작으면 진입하지 않습니다.
+                기준 배수(1분봉 1.2 · 5분봉 2.0)보다 작으면 진입하지 않으며, 고정 익절·빠른 확정선 없이 추적·모멘텀으로만 청산합니다.
               </p>
               <div className="param-row">
                 <div className="param-label">
@@ -125,8 +125,8 @@ export function Report({ channels }: Props) {
                     </b>
                     <span className="num">
                       {r.trades}사이클 · 승률 {r.winRate.toFixed(1)}% · 손익비 {r.pf.toFixed(2)} · 평균 {r.avgHoldMin.toFixed(0)}분 · 다리{' '}
-                      {r.avgLegs?.toFixed(2) ?? '—'}/{r.maxLegs ?? 0} · 익절 {r.reasons.TP ?? 0} / 빠른확정 {r.reasons.FAST ?? 0} / 추적{' '}
-                      {r.reasons.TRAIL ?? 0} / 손절 {r.reasons.SL ?? 0}
+                      {r.avgLegs?.toFixed(2) ?? '—'}/{r.maxLegs ?? 0} · 추적 {r.reasons.TRAIL ?? 0} / 손절 {r.reasons.SL ?? 0} / 시간{' '}
+                      {r.reasons.TIME ?? 0}
                     </span>
                   </div>
                   <div className="rank-val">
@@ -136,8 +136,9 @@ export function Report({ channels }: Props) {
                 </div>
               ))}
               <p className="note">
-                주말 골드(GOLD365)·유로는 변동성이 스프레드에 비해 작아 진입이 대부분 걸러졌습니다. 표본이 적은 줄의 승률은
-                참고하지 마세요.
+                주말 골드(GOLD365)·유로는 변동성이 스프레드에 비해 작습니다. 1분봉은 스프레드가 1분봉 ATR 의 큰 부분을 차지해
+                (GOLD365 스프레드 0.45 vs ATR 0.66) 왕복 비용을 넘는 순수익을 만들기 어렵습니다 — 실계좌에서는 1분봉 채널을 꺼 두는 편이
+                안전합니다. 표본이 적은 줄의 승률은 참고하지 마세요.
               </p>
             </div>
 
@@ -243,7 +244,7 @@ export function Report({ channels }: Props) {
           ))}
           <p className="note">
             v1.0.5는 5분봉 방향 필터와 1분봉 트리거가 동시에 맞아야 진입했습니다. v1.0.6은 그 결합을 없애고 각 분봉이 자기
-            기법으로 독립 진입합니다.
+            기법으로 독립 진입했으며, v1.0.7은 고정 익절·빠른 확정선을 없애고 변동성 게이트를 실측(1분봉 1.2 · 5분봉 2.0)에 맞췄습니다.
           </p>
         </details>
 

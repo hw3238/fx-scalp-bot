@@ -1,8 +1,10 @@
 import {
   ADD_ATR,
+  LEVERAGE_UNLIMITED_MIN,
   LEG_WEIGHTS,
   LEG_WEIGHT_SUM,
   MARGIN_USE,
+  SIZING_LEVERAGE,
   basketAction,
   buildBaskets,
   canAffordLeg,
@@ -10,6 +12,7 @@ import {
   dynamicBaseLot,
   entryDecision,
   entrySignal,
+  isUnlimitedLeverage,
   lotForLeg,
   lotFromBase,
   marginPerLot,
@@ -17,14 +20,15 @@ import {
   priceForPnl,
   sanitizeLeverage,
   shouldAdd,
+  sizingLeverage,
   trailPlan,
 } from '../src/lib/strategy';
 import type { Basket, Position, SymbolKey } from '../src/lib/types';
-import { DEFAULT_SETTINGS, SYMBOLS, spreadFor } from '../src/lib/types';
+import { DEFAULT_SETTINGS, SYMBOLS, spreadFor, tfOn } from '../src/lib/types';
 import { keyForBrokerSymbol, migrateSettings, resolveBrokerSymbols, spreadText } from '../src/lib/symbols';
 import { VirtualBroker } from '../src/lib/broker';
 import type { Candle } from '../src/lib/metaapi';
-import { mergeCandleRows, type RawCandle } from '../src/lib/metaapi';
+import { MetaApiError, fetchAccount, mergeCandleRows, openOrder, type RawCandle } from '../src/lib/metaapi';
 import {
   POOLS,
   STRATEGIES,
@@ -33,7 +37,9 @@ import {
   aggregateTo5m,
   buildTf,
   canSwitch,
+  diagnoseEntry,
   evaluatePool,
+  gateOf,
   judgePerformance,
   pickReplacement,
   performance,
@@ -74,11 +80,25 @@ ok('분할: 3단은 1단보다 크다', lotFromBase('XAUUSD', 0.24, 2) > lotFrom
 ok('분할: 10단을 넘겨도 마지막 가중치로 계속 산다', lotFromBase('XAUUSD', 0.24, 40) > 0 && lotFromBase('XAUUSD', 0.24, 40) === 0.12, String(lotFromBase('XAUUSD', 0.24, 40)));
 ok('랏: 자본 미확인 시 $10,000 기준으로 산정', dynamicBaseLot('XAUUSD', 3666, 0, 100) === 0.24, String(dynamicBaseLot('XAUUSD', 3666, 0, 100)));
 
-// ── 1-1) 비정상 레버리지 방어 ────────────────────────────────────
+// ── 1-1) 비정상·무제한 레버리지 (v1.0.7) ────────────────────────────
+// 실계좌 FxPro-MT5(515860831) account-information: leverage 2000000000 · balance/equity/freeMargin 15.96
 ok('레버리지: 0 → 100배', sanitizeLeverage(0) === 100, String(sanitizeLeverage(0)));
-ok('레버리지: 2,000,000,000 → 100배', sanitizeLeverage(2000000000) === 100, String(sanitizeLeverage(2000000000)));
+ok('레버리지: 무제한(2,000,000,000)은 깎지 않고 그대로', sanitizeLeverage(2000000000) === 2000000000, String(sanitizeLeverage(2000000000)));
 ok('레버리지: 500배 유지', sanitizeLeverage(500) === 500, '');
-ok('레버리지: 비정상값이면 랏도 표준 기준', dynamicBaseLot('XAUUSD', 3666, 10000, 2000000000) === 0.24, String(dynamicBaseLot('XAUUSD', 3666, 10000, 2000000000)));
+ok('무제한 판정: 2,000,000,000 → 무제한', isUnlimitedLeverage(2000000000) === true && isUnlimitedLeverage(100) === false, String(LEVERAGE_UNLIMITED_MIN));
+ok('무제한 랏 산정: 유효 레버리지 30배로 정규화', sizingLeverage(2000000000) === SIZING_LEVERAGE && sizingLeverage(500) === 500, String(sizingLeverage(2000000000)));
+ok('무제한 랏 산정: $15.96 골드 0.01랏(최소 단위에서 시작)', dynamicBaseLot('XAUUSD', 3670.71, 15.96, 2000000000) === 0.01, String(dynamicBaseLot('XAUUSD', 3670.71, 15.96, 2000000000)));
+ok('무제한 랏 산정: $15.96 비트코인도 0.01랏', dynamicBaseLot('BTCUSD', 59957.66, 15.96, 2000000000) === 0.01, String(dynamicBaseLot('BTCUSD', 59957.66, 15.96, 2000000000)));
+ok('무제한 랏 산정: 잔고가 늘면 랏도 커진다(복리)', dynamicBaseLot('XAUUSD', 3670.71, 3000, 2000000000) > 0.01, String(dynamicBaseLot('XAUUSD', 3670.71, 3000, 2000000000)));
+ok('무제한 랏 산정: 잔고 2배면 랏 약 2배', near(dynamicBaseLot('XAUUSD', 3670.71, 6000, 2000000000), dynamicBaseLot('XAUUSD', 3670.71, 3000, 2000000000) * 2, 0.02), '');
+ok('무제한 랏 산정: 잔고 100만이어도 폭주 없음(< 8랏)', dynamicBaseLot('XAUUSD', 3670.71, 1000000, 2000000000) < 8, String(dynamicBaseLot('XAUUSD', 3670.71, 1000000, 2000000000)));
+ok('무제한 랏 산정: 정상 100배 계좌 랏은 그대로', dynamicBaseLot('XAUUSD', 3666, 10000, 100) === 0.24, String(dynamicBaseLot('XAUUSD', 3666, 10000, 100)));
+ok('무제한 증거금: $15.96 계좌의 0.01랏 필요 증거금 < $0.01', marginPerLot('XAUUSD', 3670.71, 2000000000) * 0.01 < 0.01, String(marginPerLot('XAUUSD', 3670.71, 2000000000) * 0.01));
+ok('무제한 증거금: 가용 $15.96에서 0.01랏 주문 허용', capLotByMargin('XAUUSD', 3670.71, 0.01, 15.96, 2000000000) === 0.01, String(capLotByMargin('XAUUSD', 3670.71, 0.01, 15.96, 2000000000)));
+ok('무제한 증거금: 가용 마진 0이면 0', capLotByMargin('XAUUSD', 3670.71, 0.01, 0, 2000000000) === 0, '');
+ok('무제한 증거금: 추가 진입 여력 있음', canAffordLeg('XAUUSD', 3670.71, 15.96, 2000000000) === true, '');
+ok('무제한 증거금: 비트코인 0.01랏도 허용', capLotByMargin('BTCUSD', 59957.66, 0.01, 15.96, 2000000000) === 0.01, '');
+ok('100배 계좌는 지금도 $15.96로는 0.01랏 증거금 부족(기존 동작 유지)', capLotByMargin('XAUUSD', 3670.71, 0.01, 15.96, 100) === 0, String(capLotByMargin('XAUUSD', 3670.71, 0.01, 15.96, 100)));
 
 // ── 2) 단수 상한 없음 — 가용 증거금만 본다 ───────────────────────
 ok('추가 여력: 자금이 넉넉하면 참', canAffordLeg('XAUUSD', 3666, 1000000, 100) === true, '');
@@ -227,6 +247,13 @@ ok('마이그레이션: 주말 심볼 기본값 채움', migrated.weekendSymbolM
 ok('심볼 역매핑: GOLD365 → 골드', keyForBrokerSymbol('GOLD365') === 'XAUUSD', String(keyForBrokerSymbol('GOLD365')));
 ok('심볼 역매핑: BITCOIN → 비트코인', keyForBrokerSymbol('BITCOIN') === 'BTCUSD', String(keyForBrokerSymbol('BITCOIN')));
 
+// v1.0.7 — 분봉 채널 ON/OFF 기본값·마이그레이션
+ok('채널 토글: 기본 1분봉·5분봉 모두 켜짐', DEFAULT_SETTINGS.enable1m === true && DEFAULT_SETTINGS.enable5m === true, '');
+ok('채널 토글: 값이 없는 옛 설정도 켜짐으로 해석', tfOn({ ...DEFAULT_SETTINGS, enable1m: undefined as unknown as boolean }, '1m') === true, '');
+ok('채널 토글: 끈 채널은 꺼짐으로 해석', tfOn({ ...DEFAULT_SETTINGS, enable5m: false }, '5m') === false, '');
+const migratedTf = migrateSettings({ ...DEFAULT_SETTINGS, enable1m: undefined as unknown as boolean, enable5m: undefined as unknown as boolean });
+ok('채널 토글: 마이그레이션이 기본값을 채움', migratedTf.enable1m === true && migratedTf.enable5m === true, JSON.stringify([migratedTf.enable1m, migratedTf.enable5m]));
+
 // 가상 데모 체결: 롱은 ask 진입·bid 청산, 숏은 bid 진입·ask 청산 → 왕복 스프레드만큼 먼저 손실
 {
   const vb = new VirtualBroker();
@@ -336,8 +363,10 @@ ok('심볼 역매핑: BITCOIN → 비트코인', keyForBrokerSymbol('BITCOIN') =
   ok('풀: 1분봉 5종 · 5분봉 5종', POOLS['1m'].length === 5 && POOLS['5m'].length === 5, '');
   ok('기법 ID: 분봉 접두어로 채널 판별', tfOf('m1-vwap-reversion') === '1m' && tfOf('m5-vwap-reversion') === '5m', '');
   ok('기법 선택: 풀 밖 ID는 풀 첫 기법으로', strategyFor('5m', 'm1-vwap-reversion').tf === '5m', '');
-  ok('기법 파라미터: 익절·손절·추가간격·빠른확정 모두 양수', STRATEGIES.every((s) => s.params.tpAtr > 0 && s.params.slAtr > 0 && s.params.stackStepAtr > 0 && s.params.quickTakeAtr > 0), '');
-  ok('기법 파라미터: 변동성 필터 3배 이상', STRATEGIES.every((s) => s.params.minAtrSpread >= 3), '');
+  ok('기법 파라미터: 손절·추가간격 모두 양수', STRATEGIES.every((s) => s.params.slAtr > 0 && s.params.stackStepAtr > 0), '');
+  ok('기법 파라미터: 고정 익절·빠른 확정 없음(tpAtr 0)', STRATEGIES.every((s) => s.params.tpAtr === 0), JSON.stringify(STRATEGIES.map((s) => s.params.tpAtr)));
+  ok('기법 파라미터: 변동성 게이트 1분봉 1.2 · 5분봉 2.0', POOLS['1m'].every((s) => s.params.minAtrSpread === 1.2) && POOLS['5m'].every((s) => s.params.minAtrSpread === 2.0), JSON.stringify(STRATEGIES.map((s) => s.params.minAtrSpread)));
+  ok('기법 파라미터: 가상 데모 게이트는 3배 상한 안', POOLS['1m'].every((s) => gateOf(s, true) <= 3) && gateOf(POOLS['1m'][0], false) === 1.2, String(gateOf(POOLS['1m'][0])));
   // 같은 1분봉에 5분봉만 바꿔도 1분봉 기법 결과는 그대로여야 한다(결합 없음).
   const noisyM5 = m5.map((c) => ({ ...c, h: c.h * 1.05, l: c.l * 0.95 }));
   const frameA: Frame = { symbol: 'XAUUSD', m1, m5, spread: 0.34 };
@@ -424,29 +453,34 @@ ok('심볼 역매핑: BITCOIN → 비트코인', keyForBrokerSymbol('BITCOIN') =
   ok('쿨다운: 10분 지나면 허용', canSwitch(Date.now() - 11 * 60000, Date.now()), '');
 }
 
-// ── 15) 기법 청산 계획 (익절·빠른 확정·추적) ───────────────────────
+// ── 15) 기법 청산 계획 (추적·모멘텀만 — 고정 목표 없음) ──────────────
 {
-  const cfg = { tpAtr: 3.2, slAtr: 1.8, armAtr: 0.5, giveBackAtr: 0.3, beAtr: 0.4, trailAtr: 0.5, quickAtr: 1.4 };
+  const cfg = { tpAtr: 3.2, slAtr: 1.8, armAtr: 0.5, giveBackAtr: 0.3, beAtr: 0.4, trailAtr: 0.5 };
   const unitGold = 24;
   const p = trailPlan(10000, unitGold, 1, 0.8, 0, cfg);
-  ok('기법 청산: 익절 = 3.2 × ATR 손익', near(p.tpUsd, 24 * 0.8 * 3.2, 0.02), String(p.tpUsd));
+  ok('기법 청산: 익절 = 3.2 × ATR 손익(설정 시)', near(p.tpUsd, 24 * 0.8 * 3.2, 0.02), String(p.tpUsd));
   ok('기법 청산: 손절 = 1.8 × ATR 손익', near(p.slUsd, 24 * 0.8 * 1.8, 0.02), String(p.slUsd));
-  ok('기법 청산: 빠른 확정선 = 1.4 × ATR', near(p.quickUsd, 24 * 0.8 * 1.4, 0.02), String(p.quickUsd));
   ok('기법 청산: 추적 손절 폭 = 0.5 × ATR', near(p.giveBackUsd, 24 * 0.8 * 0.5, 0.02), String(p.giveBackUsd));
+  const noTarget = trailPlan(10000, unitGold, 1, 0.8, 0, { ...cfg, tpAtr: 0 });
+  ok('기법 청산: tpAtr 0이면 고정 익절선 없음', noTarget.tpUsd === 0, String(noTarget.tpUsd));
 
   const base: Basket = {
     id: 'XAUUSD:1m', tf: '1m',
     symbol: 'XAUUSD', brokerSymbol: 'GOLD', side: 'long',
     legs: [{ id: '1', side: 'long', volume: 0.24, openPrice: 3660, currentPrice: 3660, pnl: 0, time: new Date().toISOString() }],
     totalVolume: 0.24, avgEntry: 3660, pnl: 0, armUsd: p.armUsd, giveBackUsd: p.giveBackUsd, peakPnl: 0,
-    trailPnl: p.trailPnl, armed: false, slUsd: p.slUsd, tpUsd: p.tpUsd, quickUsd: p.quickUsd, beUsd: p.beUsd, beOn: false,
+    trailPnl: p.trailPnl, armed: false, slUsd: p.slUsd, tpUsd: p.tpUsd, beUsd: p.beUsd, beOn: false,
     progress: 0, trailPrice: 0, slPrice: 0,
   };
   ok('기법 청산: 손절 전에는 보류', basketAction(base) === null, '');
-  ok('기법 청산: 익절선 도달 → TP', basketAction({ ...base, pnl: p.tpUsd + 1 }) === 'TP', '');
-  ok('기법 청산: 빠른 확정선 도달 → 즉시 청산', basketAction({ ...base, pnl: p.quickUsd + 1 }) === 'TRAIL', '');
+  ok('기법 청산: 익절선 도달 → TP(설정이 있을 때)', basketAction({ ...base, pnl: p.tpUsd + 1 }) === 'TP', '');
   ok('기법 청산: 손절선 도달 → SL', basketAction({ ...base, pnl: -p.slUsd - 1 }) === 'SL', '');
   ok('기법 청산: 본전 손절 켜진 뒤 하락 → TRAIL', basketAction({ ...base, beOn: true, pnl: -1 }) === 'TRAIL', '');
+  // v1.0.7 — 고정 목표 없이 수익을 끌고 가는지
+  const noTargetBasket: Basket = { ...base, tpUsd: 0 };
+  ok('기법 청산: 고정 목표 없으면 수익이 커도 추적/꾾임 전에는 보유', basketAction({ ...noTargetBasket, pnl: 100000 }) === null, '');
+  ok('기법 청산: 고정 목표 없어도 가동 뒤 되돌림은 TRAIL', basketAction({ ...noTargetBasket, armed: true, pnl: noTargetBasket.trailPnl - 1 }) === 'TRAIL', `trailPnl ${noTargetBasket.trailPnl}`);
+  ok('기법 청산: 가동 뒤 모멤텀 꾾이면 MOMENTUM', basketAction({ ...noTargetBasket, armed: true, pnl: 5 }, true) === 'MOMENTUM', '');
 }
 
 // ── 16) 가상 데모 두 채널 + 주문 경로 + 묶음 분리 (v1.0.6) ──────────
@@ -481,6 +515,147 @@ ok('심볼 역매핑: BITCOIN → 비트코인', keyForBrokerSymbol('BITCOIN') =
   await vb.closePositions(one.legs.map((l) => l.id));
   const after = await vb.account();
   ok('부분 청산: 1분봉 묶음만 닫힌다', after.positions.filter((p) => p.comment === 'FXS 1m').length === 0 && after.positions.some((p) => p.comment === 'FXS 5m'), JSON.stringify(after.positions.map((p) => p.comment)));
+}
+
+// ── 17) 실계좌 조건 진입 진단 (v1.0.7) ────────────────────────────
+// FxPro-MT5(515860831) 2026-11-28 실측: equity/freeMargin 15.96 · leverage 2000000000
+// GOLD365 스프레드 0.45 · ATR/스프레드 1분봉 1.47배 · 5분봉 3.32배 / BITCOIN 스프레드 15 · 1분봉 2.06배 · 5분봉 6.38배
+{
+  const build = (n: number, drift: number, vol: number, seed = 7, stepMs = 60000): Candle[] => {
+    let s = seed;
+    const rand = () => {
+      s = (s * 48271) % 2147483647;
+      return s / 2147483647;
+    };
+    const out: Candle[] = [];
+    let price = 3664;
+    for (let i = 0; i < n; i++) {
+      const regime = Math.floor(i / 40) % 3;
+      const d = drift * (regime === 1 ? -0.8 : 1) + (rand() - 0.5) * vol;
+      const o = price;
+      const c = o + d;
+      out.push({ t: Date.UTC(2026, 10, 20) + i * stepMs, o, c, h: Math.max(o, c) + vol * 0.3, l: Math.min(o, c) - vol * 0.3, v: 20 });
+      price = c;
+    }
+    return out;
+  };
+  const raw = build(600, 0.12, 0.5);
+  const indAll = buildTf(raw, '1m');
+  /** 마지막 마감봉이 신호인 구간을 잘라 쓴다 — 진단은 n-2 봉만 본다. */
+  const sliceAtSignal = (def: (typeof POOLS)['1m'][number]) => {
+    for (let i = raw.length - 3; i >= 80; i--) {
+      if (signalAt(def, indAll, i).side) {
+        const sub = raw.slice(0, i + 2);
+        return { candles: sub, ind: buildTf(sub, '1m') };
+      }
+    }
+    return null;
+  };
+  const def = POOLS['1m'][0];
+  const picked = sliceAtSignal(def);
+  ok('진단: 신호 구간을 찾았다', picked !== null, '');
+  if (picked) {
+    const atr = picked.ind.atr[picked.ind.n - 2];
+    // 실계좌 GOLD365 1분봉 실측 비율(ATR/스프레드 1.47배)을 그대로 재현한다.
+    const spread = atr / 1.47;
+    const ready = diagnoseEntry({
+      symbol: 'XAUUSD', def, ind: picked.ind, spread,
+      equity: 15.96, freeMargin: 15.96, leverage: 2000000000,
+    });
+    ok('실계좌 진단: $15.96·무제한·GOLD365 → 진입 가능', ready.ready === true && ready.state === 'ready', `${ready.state} / ${ready.note}`);
+    ok('실계좌 진단: 랏 0.01', ready.lot === 0.01, String(ready.lot));
+    ok('실계좌 진단: 1분봉 게이트 1.2 통과', ready.ratio >= 1.2 && ready.gate === 1.2, `${ready.ratio.toFixed(2)} / ${ready.gate}`);
+    const tight = diagnoseEntry({
+      symbol: 'XAUUSD', def, ind: picked.ind, spread: atr / 1.1,
+      equity: 15.96, freeMargin: 15.96, leverage: 2000000000,
+    });
+    ok('진단: ATR이 스프레드의 1.1배면 변동성 부족', tight.state === 'volatility' && tight.note.includes('변동성 부족'), tight.note);
+    const broke = diagnoseEntry({
+      symbol: 'XAUUSD', def, ind: picked.ind, spread,
+      equity: 15.96, freeMargin: 0, leverage: 2000000000,
+    });
+    ok('진단: 가용 마진 0이면 증거금 부족', broke.state === 'margin' && broke.note.includes('증거금'), broke.note);
+    const hundredX = diagnoseEntry({
+      symbol: 'XAUUSD', def, ind: picked.ind, spread,
+      equity: 15.96, freeMargin: 15.96, leverage: 100,
+    });
+    ok('진단: 100배 계좌에서는 $15.96로 증거금 부족(기존 막힘 재현)', hundredX.state === 'margin', hundredX.note);
+  }
+  // 지표가 모자라면 엉뚱한 사유를 내지 않고 '지표 준비 중'을 보여 준다.
+  const short = build(8, 0.1, 0.5);
+  const q = diagnoseEntry({ symbol: 'XAUUSD', def, ind: buildTf(short, '1m'), spread: 0.45, equity: 15.96, freeMargin: 15.96, leverage: 2000000000 });
+  ok('진단: 데이터가 모자라면 지표 준비 중', !q.ready && q.state === 'data' && q.note.includes('준비'), `${q.state} / ${q.note}`);
+}
+
+// ── 18) 무제한 레버리지·비정상 숫자 방어 + MetaApi 응답 처리 (v1.0.7) ──
+{
+  const finite = (v: number) => Number.isFinite(v);
+  ok('숫자 방어: 2e9 레버리지로 계산한 증거금이 유한값', finite(marginPerLot('XAUUSD', 3670.71, 2000000000)), String(marginPerLot('XAUUSD', 3670.71, 2000000000)));
+  ok('숫자 방어: Infinity 레버리지는 표준 100배로', sanitizeLeverage(Infinity) === 100, String(sanitizeLeverage(Infinity)));
+  ok('숫자 방어: NaN 레버리지는 표준 100배로', sanitizeLeverage(NaN) === 100, String(sanitizeLeverage(NaN)));
+  ok('숫자 방어: 2e9 랏이 유한값이고 0보다 크다', finite(dynamicBaseLot('XAUUSD', 3670.71, 15.96, 2000000000)) && dynamicBaseLot('XAUUSD', 3670.71, 15.96, 2000000000) > 0, '');
+  ok('숫자 방어: 2e9에 가용증거금 NaN이면 0', capLotByMargin('XAUUSD', 3670.71, 0.01, NaN, 2000000000) === 0, '');
+  ok('숫자 방어: 가격이 NaN이면 주문 0', capLotByMargin('XAUUSD', NaN, 0.01, 15.96, 2000000000) === 0, '');
+  ok('숫자 방어: 잔고 100만·무제한에서도 폭주 없음(달러 명목 3배 이내)', dynamicBaseLot('BTCUSD', 59957.66, 1000000, 2000000000) * 59957.66 < 1000000 * 3.2, String(dynamicBaseLot('BTCUSD', 59957.66, 1000000, 2000000000)));
+  ok('숫자 방어: equity 0이면 $10,000 기준으로 계산', dynamicBaseLot('XAUUSD', 3670.71, 0, 2000000000) === 0.07, String(dynamicBaseLot('XAUUSD', 3670.71, 0, 2000000000)));
+
+  // MetaApi 응답 처리 — freeMargin 누락·401·5xx 재시도·한국어 안내
+  const realFetch = globalThis.fetch;
+  let calls = 0;
+  const stub = (fn: (url: string, init?: RequestInit) => { status: number; body: unknown }) => {
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      calls += 1;
+      const r = fn(String(url), init);
+      return new Response(JSON.stringify(r.body), { status: r.status, headers: { 'content-type': 'application/json' } });
+    }) as typeof fetch;
+  };
+  const opt = { token: 't', accountId: 'a', region: 'london' };
+  try {
+    calls = 0;
+    stub((url) =>
+      url.includes('account-information')
+        ? { status: 200, body: { balance: 15.96, equity: 15.96, margin: 0, leverage: 2000000000, currency: 'USD', login: 515860831, broker: 'FxPro Markets Ltd.' } }
+        : { status: 200, body: [] },
+    );
+    const acc = await fetchAccount(opt);
+    ok('MetaApi: freeMargin 누락이면 equity로 보정', acc.freeMargin === 15.96, String(acc.freeMargin));
+    ok('MetaApi: 무제한 레버리지 그대로 전달', acc.leverage === 2000000000, String(acc.leverage));
+
+    calls = 0;
+    stub((url) => (url.includes('account-information') ? { status: 401, body: { message: 'invalid token' } } : { status: 200, body: [] }));
+    let hint = '';
+    let code = '';
+    try {
+      await fetchAccount(opt);
+    } catch (e) {
+      hint = e instanceof MetaApiError ? e.hint ?? '' : '';
+      code = e instanceof MetaApiError ? e.status.toString() : 'x';
+    }
+    ok('MetaApi: 401은 한국어 안내(힌트) 포함', hint.includes('토큰'), `${code} ${hint}`);
+
+    calls = 0;
+    stub((url) =>
+      url.includes('account-information')
+        ? calls === 1
+          ? { status: 503, body: { message: 'temporarily unavailable' } }
+          : { status: 200, body: { equity: 20, freeMargin: 20, leverage: 100 } }
+        : { status: 200, body: [] },
+    );
+    const retried = await fetchAccount(opt);
+    ok('MetaApi: 5xx는 읽기 요청을 한 번 재시도', retried.equity === 20, `equity ${retried.equity} / calls ${calls}`);
+
+    calls = 0;
+    stub((url) => (url.includes('/trade') ? (calls === 1 ? { status: 500, body: {} } : { status: 200, body: { orderId: 'x' } }) : { status: 200, body: [] }));
+    let tradeFailed = false;
+    try {
+      await openOrder({ ...opt }, { symbol: 'GOLD365', side: 'long', volume: 0.01, comment: 'FXS 1m' });
+    } catch {
+      tradeFailed = true;
+    }
+    ok('MetaApi: 주문(POST)은 재시도하지 않는다(중복 체결 방지)', tradeFailed && calls === 1, `calls ${calls}`);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 }
 
 if (fails) {

@@ -112,12 +112,34 @@ public final class FxSignal {
         return false;
     }
 
-    /** 브로커가 돌려주는 레버리지가 비정상(0·과대)이면 표준 100배로 본다. */
+    /**
+     * 브로커가 준 레버리지를 그대로 쓴다 (v1.0.7).
+     * FxPro 무제한 레버리지(2,000,000,000)를 100배로 깎으면 $15.96 계좌가 0.01랏 증거금($36.64)에 막힌다.
+     * 값이 없거나 0·음수일 때만 표준 100배로 본다.
+     */
     public static double sanitizeLeverage(double leverage) {
-        return (leverage >= 1 && leverage <= 2000) ? leverage : 100;
+        return (Double.isFinite(leverage) && leverage >= 1) ? leverage : 100;
     }
 
-    /** 1랏의 증거금 (명목가 / 레버리지) */
+    /** 무제한 레버리지 판정 기준 — 이 이상이면 브로커가 증거금을 사실상 받지 않는다. */
+    public static final double LEVERAGE_UNLIMITED_MIN = 10000;
+
+    public static boolean isUnlimitedLeverage(double leverage) {
+        return Double.isFinite(leverage) && leverage >= LEVERAGE_UNLIMITED_MIN;
+    }
+
+    /**
+     * 랏 산정에만 쓰는 유효 레버리지 — 무제한이라도 1단이 자본의 약 2.7배 명목을 넘지 않게 한다.
+     * ($15.96 골드 → 0.01랏에서 시작해 잔고가 늘면 랏도 비례해 커진다)
+     */
+    public static final double SIZING_LEVERAGE = 30;
+
+    public static double sizingLeverage(double leverage) {
+        double lev = sanitizeLeverage(leverage);
+        return isUnlimitedLeverage(lev) ? SIZING_LEVERAGE : lev;
+    }
+
+    /** 1랏의 증거금 (명목가 / 브로커 레버리지) — 무제한이면 사실상 0 */
     public static double marginPerLot(double contractSize, double price, double leverage) {
         double lev = sanitizeLeverage(leverage);
         if (price <= 0 || contractSize <= 0) return 0;
@@ -132,10 +154,10 @@ public final class FxSignal {
         return Math.max(0, Math.floor(raw * 100.0) / 100.0);
     }
 
-    /** 자본 연동 첫 진입 랏: 가용 자본의 90%를 10단 가중치(합 10)로 나눈 1단 몫. */
+    /** 자본 연동 첫 진입 랏: 가용 자본의 90%를 10단 가중치(합 10)로 나눈 1단 몫. (무제한 레버리지는 랏 산정에서 30배로 정규화) */
     public static double baseLot(double equity, double contractSize, double price, double leverage) {
         double cap = equity > 0 ? equity : 10000;
-        double capacity = lotsForBudget(contractSize, price, cap * MARGIN_USE, leverage);
+        double capacity = lotsForBudget(contractSize, price, cap * MARGIN_USE, sizingLeverage(leverage));
         double raw = capacity / LEG_WEIGHT_SUM;
         return Math.max(0.01, Math.floor(raw * 100.0) / 100.0);
     }
@@ -147,8 +169,15 @@ public final class FxSignal {
         return Math.max(0.01, Math.floor(raw * 100.0) / 100.0);
     }
 
-    /** 다음 단 랏을 남은 가용 증거금 안으로 제한한다. 감당 불가면 0. */
+    /**
+     * 다음 단 랏을 남은 가용 증거금 안으로 제한한다. 감당 불가면 0.
+     * 무제한 레버리지 계좌는 0.01랏 증거금이 사실상 0이므로, 가용 마진이 0보다 크면 최소 단위를 막지 않는다.
+     */
     public static double capLotByMargin(double contractSize, double price, double lot, double freeMargin, double leverage) {
+        if (price <= 0 || !(freeMargin > 0)) return 0;
+        if (isUnlimitedLeverage(sanitizeLeverage(leverage))) {
+            return Math.max(0.01, Double.isFinite(lot) ? Math.max(0, lot) : 0);
+        }
         double affordable = lotsForBudget(contractSize, price, Math.max(freeMargin, 0) * MARGIN_USE, leverage);
         if (affordable < 0.01) return 0;
         return Math.max(0.01, Math.min(lot, affordable));

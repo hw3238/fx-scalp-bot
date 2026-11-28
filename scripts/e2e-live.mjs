@@ -39,7 +39,8 @@ try {
 
   await page.getByRole('button', { name: /전략 리포트/ }).click();
   await wait(600);
-  check('리포트 전환', (await page.locator('.app').innerText()).includes('1위'));
+  const reportText = await page.locator('.app').innerText();
+  check('리포트 전환', reportText.includes('전용 풀') && reportText.includes('1.0.7'), reportText.slice(0, 120));
 
   await page.getByRole('button', { name: /설정/ }).click();
   await wait(500);

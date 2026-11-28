@@ -155,6 +155,26 @@ try {
   check('1분봉 이력 새로고침 후 유지', (await page.getByTestId('active-strategy-1m').innerText()) === afterName1, '');
   check('5분봉 이력 새로고침 후 유지', (await page.getByTestId('active-strategy-5m').innerText()) === afterName5, '');
 
+  // 1분봉·5분봉 채널 ON/OFF (v1.0.7)
+  check('1분봉 채널 토글 표시', await page.getByTestId('tf-toggle-1m').isVisible());
+  check('5분봉 채널 토글 표시', await page.getByTestId('tf-toggle-5m').isVisible());
+  check('1분봉 기본 켜짐', (await page.getByTestId('tf-state-1m').innerText()).includes('켜짐'), '');
+  check('5분봉 기본 켜짐', (await page.getByTestId('tf-state-5m').innerText()).includes('켜짐'), '');
+  await tap(page.getByTestId('tf-toggle-1m'));
+  await wait(600);
+  check('1분봉 끄면 상태 꺼짐', (await page.getByTestId('tf-state-1m').innerText()).includes('꺼짐'), '');
+  check('1분봉 끄면 카드 비활성 표시', (await page.getByTestId('strategy-1m').getAttribute('data-on')) === 'false', '');
+  check('1분봉 끄면 새 진입 없는 종목은 꺼짐 표시', (await page.getByTestId('note-1m-EURUSD').innerText()).includes('꺼짐'), await page.getByTestId('note-1m-EURUSD').innerText());
+  check('1분봉 끄면 보유 종목은 청산만 감시', (await page.getByTestId('note-1m-XAUUSD').innerText()).includes('청산'), await page.getByTestId('note-1m-XAUUSD').innerText());
+  check('1분봉 끄면 5분봉은 그대로', (await page.getByTestId('tf-state-5m').innerText()).includes('켜짐'), '');
+  await tap(page.getByTestId('tf-toggle-1m'));
+  await wait(600);
+  check('1분봉 다시 켜면 켜짐', (await page.getByTestId('tf-state-1m').innerText()).includes('켜짐'), '');
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.waitForSelector('[data-testid="strategy-card"]');
+  await wait(500);
+  check('채널 상태 새로고침 후 유지', (await page.getByTestId('tf-state-1m').innerText()).includes('켜짐'), '');
+
   // 자동매매 토글
   await page.getByTestId('auto-power').click();
   await wait(1500);
@@ -208,7 +228,7 @@ try {
   const pool5 = await page.getByTestId('v106-pool-5m').innerText();
   check('1분봉 풀에 5기법', (pool1.match(/승률/g) ?? []).length >= 5, pool1.slice(0, 120));
   check('5분봉 풀에 5기법', (pool5.match(/승률/g) ?? []).length >= 5, pool5.slice(0, 120));
-  check('1분봉 풀에 다수 진입 설명', pool1.includes('다리') || pool1.includes('빠른'), '');
+  check('1분봉 풀에 다수 진입 설명', pool1.includes('다리') || pool1.includes('추적'), '');
   check('5분봉 풀에 실측 스프레드 안내', pool5.includes('$15.00') || pool5.includes('스프레드'), '');
   check('1분봉 종목별 카드', await page.getByTestId('v106-symbol-1m').isVisible());
   check('5분봉 종목별 카드', await page.getByTestId('v106-symbol-5m').isVisible());
@@ -241,8 +261,11 @@ try {
   check('설정에 비트코인 스프레드 $15.00', setBtc.includes('$15.00'), setBtc);
   check('주말 자동 전환 토글', await page.getByTestId('toggle-weekend').isVisible());
   check('다수 연속 진입 토글(기본 켜짐)', (await page.getByTestId('toggle-stacking').getAttribute('aria-checked')) === 'true', '');
+  check('설정에 1분봉 토글', (await page.getByTestId('settings-tf-toggle-1m').getAttribute('aria-checked')) === 'true', '');
+  check('설정에 5분봉 토글', (await page.getByTestId('settings-tf-toggle-5m').getAttribute('aria-checked')) === 'true', '');
+  check('설정에 분봉 ON/OFF 안내', settingsText.includes('1분봉 매매기법') && settingsText.includes('5분봉 매매기법'), '');
   check('심볼 확인 버튼', await page.getByTestId('symbol-check').isVisible());
-  check('설정에 v1.0.6 표기', settingsText.includes('1.0.6'), '');
+  check('설정에 v1.0.7 표기', settingsText.includes('1.0.7'), '');
   await page.screenshot({ path: path.join(SHOTS, '03-settings.png') });
 
   await tap(page.getByTestId('connect-test'));
