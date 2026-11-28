@@ -55,6 +55,18 @@ export default function App() {
     if (params.get('tab') === 'settings') setTab('settings');
   }, [setSettings]);
 
+  // v1.0.6 — 다수 포지션 연속 진입이 기본값이 된다. v1.0.5까지 저장된 '꺼짐'은 한 번만 켠다.
+  useEffect(() => {
+    const key = 'fxs.stacking.v106';
+    try {
+      if (window.localStorage.getItem(key)) return;
+      window.localStorage.setItem(key, '1');
+    } catch {
+      return;
+    }
+    setSettings((s) => (s.stacking ? s : { ...s, stacking: true }));
+  }, [setSettings]);
+
   // 구버전 설정(단일 계좌·XAUUSD/BTCUSD 심볼) 마이그레이션
   useEffect(() => {
     setSettings((s) => {
