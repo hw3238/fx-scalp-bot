@@ -5,15 +5,16 @@
 | 항목 | 결과 |
 |---|---|
 | 엔진 단위 검증 | `npm run check:engine` — **65항목 전부 통과** (즉시 방향 산출·양방향 0.2 ATR·40단 무제한·가용 증거금 게이트·트레일링·손절) |
-| 타입·번들 | `tsc -b` 오류 0 · `vite build` 성공 (JS 211KB / gzip 68KB) |
+| 타입·번들 | `tsc -b` 오류 0 · `vite build` 성공 (JS 211,291 bytes / gzip 68.24 kB) |
 | Playwright E2E | **44항목 통과**, 콘솔 에러 0 (모바일 390×844). 자동매매 OFF 화면 + **자동매매 ON 즉시 1단 진입·추가 다리 적립** 시나리오 포함 (`docs/screenshots/06-autotrade-demo.png`) |
 | 가상 데모 실측 | 자동매매 ON 1회 호출에 유로 1단 신규 진입, 골드 2→3단, 비트코인 1→2단 적립(총 6건, 합산 +$37.37) |
 | 실데이터 재검증 | 5분봉 4,000봉 · $10,000/100배 · 마진 90% — 골드 **−91.92%**(659회·평균 7.22단·최다 25단·MDD 96.39%), 비트코인 **−97.05%**(282회·평균 6.36단·최다 17단·MDD 96.76%), 둘 다 자본 90% 소실 시점 중단 (`docs/backtest-report-v1.0.2.md`) |
 | 비용 민감도 | 스프레드·슬리피지 0 가정 시 비트코인은 큰 폭 플러스로 전환, 골드는 PF 0.98 — 0.2 ATR 간격이 왕복 비용과 거의 같아 비용이 성과를 좌우 |
 | 공개 APK 토큰 | 없음 (번들 내 토큰 문자열 0건, `grep` 확인) |
-| APK | `fx-scalp-bot-public-v1.0.2.apk` (3,253,999 bytes · sha256 `b9b21d5e…cee6edc`) · `versionCode 3` / `versionName 1.0.2`, 서명 `CN=FX Scalp` (v1.0.0·v1.0.1과 동일 인증서 → 덮어쓰기 설치 가능) |
-| 개인 APK | `/workspace/downloads/fx-scalp-bot.apk` — 토큰 프리셋 포함(sha256 `9189f1b5…22058bc8`), `versionCode 3` / `1.0.2` |
-| 웹 배포 | https://hw3238.github.io/fx-scalp-bot/ — `gh-pages` 갱신, `index-DUDbP6q8.js`(211,305 bytes) 서빙 확인 · 라이브 E2E 7항목 통과 |
+| APK | `fx-scalp-bot-public-v1.0.2.apk` (3,253,999 bytes · sha256 `126f0912…fd5b4c33`) · `versionCode 3` / `versionName 1.0.2`, 서명 `CN=FX Scalp` (v1.0.0·v1.0.1과 동일 인증서 → 덮어쓰기 설치 가능) |
+| 개인 APK | `/workspace/downloads/fx-scalp-bot.apk` — 토큰 프리셋 포함(sha256 `43a31574…f878dc22a2`), `versionCode 3` / `1.0.2` |
+| 웹 배포 | https://hw3238.github.io/fx-scalp-bot/ — `gh-pages` `0c0f864`, `index-CBo6JrqI.js`(211,291 bytes) 서빙 확인 · 라이브 E2E 7항목 통과 |
+| 배포 가드 | `scripts/deploy-pages.sh` 가 항상 공개 빌드를 새로 만들고 번들 내 토큰을 검사한 뒤에만 gh-pages에 푸시. `build-apk.sh personal` 도 끝나면 공개용 dist로 복원 |
 | Release | https://github.com/hw3238/fx-scalp-bot/releases/tag/v1.0.2 — 공개 APK 첨부 |
 | MetaApi 계좌 | `account-information` HTTP 200 · 계좌 515860831(FxPro Markets Ltd.) · 잔고 $0.00 · 레버리지 비정상값은 100배로 방어 |
 

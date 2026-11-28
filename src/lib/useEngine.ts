@@ -258,8 +258,6 @@ export function useEngine(
 
       if (!s.autoTrade) return;
 
-      if (!s.autoTrade) return;
-
       // 1) 트레일링 되돌림 · 모멘텀 꺾임 · 손절 한도 → 전량 일괄 청산
       let closedThisTick = false;
       for (const basket of baskets) {
@@ -312,7 +310,8 @@ export function useEngine(
         if (openSymbols.has(key) || startingBaskets.current.has(key)) continue;
         const sig = freshSignals[key];
         if (!sig || !sig.side) continue;
-        const refPrice = freshSignals[key]?.ind.close ?? priceRef.current[key] ?? 0;        if (!(refPrice > 0)) continue;
+        const refPrice = freshSignals[key]?.ind.close ?? priceRef.current[key] ?? 0;
+        if (!(refPrice > 0)) continue;
         const wanted = lotFromBase(key, dynamicBaseLot(key, refPrice, account.equity, account.leverage), 0);
         const volume = capLotByMargin(key, refPrice, wanted, account.freeMargin, account.leverage);
         if (!(volume > 0)) {

@@ -48,3 +48,16 @@ TARGET="$OUT_DIR/fx-scalp-bot-$MODE-v1.0.2.apk"
 
 "$BUILD_TOOLS/apksigner" verify --print-certs "$TARGET" | head -3
 ls -la "$TARGET"
+
+# 개인용 빌드는 토큰이 든 번들을 dist/·android assets 에 남긴다.
+# 그 상태로 gh-pages 에 배포되는 사고를 막기 위해, 끝나면 항상 공개용 번들로 되돌린다.
+if [ "$MODE" = "personal" ]; then
+  npm run build >/dev/null
+  TOKEN_CHECK="$(grep '^METAAPI_TOKEN=' .env.local 2>/dev/null | cut -d= -f2- | tr -d '\"' || true)"
+  if [ -n "$TOKEN_CHECK" ] && grep -qF "$TOKEN_CHECK" dist/assets/*.js 2>/dev/null; then
+    echo "경고: 공개용 dist 에 토큰이 남아 있습니다" >&2
+    exit 1
+  fi
+  cp -r dist android/app/src/main/assets/public
+  echo "공개용 dist 로 복원했습니다 (배포 안전)"
+fi
