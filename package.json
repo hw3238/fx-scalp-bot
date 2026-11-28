@@ -1,7 +1,7 @@
 {
   "name": "fx-scalp-bot",
   "private": true,
-  "version": "1.0.1",
+  "version": "1.0.2",
   "type": "module",
   "description": "FX 골드·비트코인 다중 분할 스캘핑 자동매매 (MetaApi / FxPro-MT5)",
   "scripts": {

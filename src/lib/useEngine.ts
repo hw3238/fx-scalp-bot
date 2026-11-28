@@ -8,10 +8,10 @@ import {
   MARGIN_USE,
   basketAction,
   buildBaskets,
+  canAffordLeg,
   capLotByMargin,
   dynamicBaseLot,
-  dynamicLegLimit,
-  entrySignal,
+  entryDecision,
   lotFromBase,
   momentumBreak,
   shouldAdd,
@@ -28,7 +28,6 @@ export interface EngineState {
   candles: Partial<Record<SymbolKey, Candle[]>>;
   indicators: Partial<Record<SymbolKey, Indicators>>;
   signals: Partial<Record<SymbolKey, 'long' | 'short' | null>>;
-  legLimits: Partial<Record<SymbolKey, number>>;
   lastSync: number | null;
   busy: boolean;
 }
@@ -41,7 +40,6 @@ const initialState: EngineState = {
   candles: {},
   indicators: {},
   signals: {},
-  legLimits: {},
   lastSync: null,
   busy: false,
 };
@@ -90,16 +88,29 @@ export function useEngine(
   const inFlight = useRef(false);
   const candleSeen = useRef<Partial<Record<SymbolKey, number>>>({});
   const indicatorsRef = useRef<Partial<Record<SymbolKey, Indicators>>>({});
+  const signalSideRef = useRef<Partial<Record<SymbolKey, 'long' | 'short'>>>({});
   const candlesRef = useRef<Partial<Record<SymbolKey, Candle[]>>>({});
   const priceRef = useRef<Partial<Record<SymbolKey, number>>>({});
   const peaksRef = useRef<Partial<Record<SymbolKey, number>>>(loadPeaks());
   const startingBaskets = useRef<Set<SymbolKey>>(new Set());
+  const lastMarginWarn = useRef<Partial<Record<SymbolKey, number>>>({});
   const accountIdRef = useRef<string>(settings.activeAccountId);
 
   const log = useCallback(
     (level: LogEntry['level'], message: string) =>
       onLog({ id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, at: Date.now(), level, message }),
     [onLog],
+  );
+
+  const warnNoMargin = useCallback(
+    (key: SymbolKey, text: string) => {
+      const now = Date.now();
+      const last = lastMarginWarn.current[key] ?? 0;
+      if (now - last < 60000) return;
+      lastMarginWarn.current[key] = now;
+      log('warn', text);
+    },
+    [log],
   );
 
   const brokerSymbols = useMemo(() => {
@@ -166,14 +177,16 @@ export function useEngine(
       const isVirtual = s.mode === 'virtual';
       if (!force && !isVirtual && Date.now() - last < 30000) {
         const cached = indicatorsRef.current[key];
-        return cached ? { side: null as 'long' | 'short' | null, ind: cached } : null;
+        const cachedSide = signalSideRef.current[key];
+        return cached && cachedSide ? { side: cachedSide, ind: cached } : null;
       }
       candleSeen.current[key] = Date.now();
       try {
         const candles = await brokerFor(s).candles(brokerSymbols[key], 120);
-        const sig = entrySignal(candles);
+        const sig = entryDecision(candles);
         if (!sig) return null;
         indicatorsRef.current[key] = sig.ind;
+        signalSideRef.current[key] = sig.side;
         candlesRef.current[key] = candles;
         const lastClose = candles[candles.length - 1]?.c;
         if (Number.isFinite(lastClose)) priceRef.current[key] = lastClose as number;
@@ -234,26 +247,16 @@ export function useEngine(
       peaksRef.current = nextPeaks;
       savePeaks(nextPeaks);
 
-      const legLimits: Partial<Record<SymbolKey, number>> = {};
-      for (const basket of baskets) {
-        const price = basket.legs[basket.legs.length - 1]?.currentPrice ?? basket.avgEntry;
-        const nextLot = lotFromBase(
-          basket.symbol,
-          dynamicBaseLot(basket.symbol, price, account.equity, account.leverage),
-          basket.legs.length,
-        );
-        legLimits[basket.symbol] = basket.legs.length + dynamicLegLimit(account, basket.symbol, price, nextLot);
-      }
-
       setState((prev) => ({
         ...prev,
         connection: 'online',
         error: null,
         account,
         baskets,
-        legLimits,
         lastSync: Date.now(),
       }));
+
+      if (!s.autoTrade) return;
 
       if (!s.autoTrade) return;
 
@@ -272,23 +275,32 @@ export function useEngine(
       }
       if (closedThisTick) return;
 
-      // 2) 불리한 방향이면 고속 연속 분할 추가 (마진이 허용하는 한)
+      // 2) 유리한 방향(피라미딩)·불리한 방향(물타기) 모두 0.2 ATR마다 연속 진입
+      //    단수 상한 없음 — 가용 증거금으로 0.01랏을 살 수 있는 한 계속 쌓는다.
       for (const basket of baskets) {
         const price = basket.legs[basket.legs.length - 1]?.currentPrice ?? 0;
         const ind = indicatorsRef.current[basket.symbol];
         if (!ind || price <= 0) continue;
-        const limit = legLimits[basket.symbol] ?? 1;
-        if (!shouldAdd(basket, price, ind.atr, limit)) continue;
+        const affordable = canAffordLeg(basket.symbol, price, account.freeMargin, account.leverage);
+        if (!shouldAdd(basket, price, ind.atr, affordable)) {
+          if (!affordable) warnNoMargin(basket.symbol, `${SYMBOLS[basket.symbol].name} 가용 증거금 부족 — 추가 진입을 건너뜁니다.`);
+          continue;
+        }
+        const lastOpen = basket.legs[basket.legs.length - 1]?.openPrice ?? price;
+        const favorable = basket.side === 'long' ? price > lastOpen : price < lastOpen;
         const base = dynamicBaseLot(basket.symbol, price, account.equity, account.leverage);
         const wanted = lotFromBase(basket.symbol, base, basket.legs.length);
         const nextLot = capLotByMargin(basket.symbol, price, wanted, account.freeMargin, account.leverage);
         if (!(nextLot > 0)) {
-          log('warn', `${SYMBOLS[basket.symbol].name} 가용 증거금 부족 — 추가 진입을 건너뜁니다.`);
+          warnNoMargin(basket.symbol, `${SYMBOLS[basket.symbol].name} 가용 증거금 부족 — 추가 진입을 건너뜁니다.`);
           continue;
         }
         try {
           await broker.open(basket.brokerSymbol, basket.side, nextLot, 'FXS add');
-          log('trade', `${SYMBOLS[basket.symbol].name} ${basket.legs.length + 1}단 추가 진입 · ${nextLot}랏 (${ADD_ATR} ATR)`);
+          log(
+            'trade',
+            `${SYMBOLS[basket.symbol].name} ${basket.legs.length + 1}단 추가 진입 · ${nextLot}랏 (${ADD_ATR} ATR ${favorable ? '순행 피라미딩' : '역행 물타기'})`,
+          );
         } catch (e) {
           log('error', `${SYMBOLS[basket.symbol].name} 추가 진입 실패 — ${errText(e)}`);
         }
@@ -300,23 +312,22 @@ export function useEngine(
         if (openSymbols.has(key) || startingBaskets.current.has(key)) continue;
         const sig = freshSignals[key];
         if (!sig || !sig.side) continue;
-        const refPrice = freshSignals[key]?.ind.close ?? priceRef.current[key] ?? 0;
-        if (!(refPrice > 0)) continue;
+        const refPrice = freshSignals[key]?.ind.close ?? priceRef.current[key] ?? 0;        if (!(refPrice > 0)) continue;
         const wanted = lotFromBase(key, dynamicBaseLot(key, refPrice, account.equity, account.leverage), 0);
         const volume = capLotByMargin(key, refPrice, wanted, account.freeMargin, account.leverage);
         if (!(volume > 0)) {
-          log('warn', `${SYMBOLS[key].name} 가용 증거금 부족 — 진입을 건너뜁니다.`);
+          warnNoMargin(key, `${SYMBOLS[key].name} 가용 증거금 부족 — 진입을 건너뜁니다.`);
           continue;
         }
         startingBaskets.current.add(key);
         try {
           await broker.open(brokerSymbols[key], sig.side, volume, 'FXS entry');
           peaksRef.current[key] = 0;
-          log('trade', `${SYMBOLS[key].name} ${sig.side === 'long' ? '매수' : '매도'} 진입 · ${volume}랏 (RSI ${sig.ind.rsi.toFixed(1)} · 마진 ${Math.round(MARGIN_USE * 100)}% 풀활용)`);
+          log('trade', `${SYMBOLS[key].name} ${sig.side === 'long' ? '매수' : '매도'} 즉시 진입 · ${volume}랏 (단기 모멘텀 · 마진 ${Math.round(MARGIN_USE * 100)}% 풀활용)`);
         } catch (e) {
           log('error', `${SYMBOLS[key].name} 진입 실패 — ${errText(e)}`);
         } finally {
-          window.setTimeout(() => startingBaskets.current.delete(key), 20000);
+          window.setTimeout(() => startingBaskets.current.delete(key), 3500);
         }
       }
     } catch (e) {
@@ -324,7 +335,7 @@ export function useEngine(
     } finally {
       inFlight.current = false;
     }
-  }, [brokerSymbols, closeBasket, enabledKeys, loadCandles, log]);
+  }, [brokerSymbols, closeBasket, enabledKeys, loadCandles, log, warnNoMargin]);
 
   // 주기 동기화
   useEffect(() => {

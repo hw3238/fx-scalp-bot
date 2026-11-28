@@ -67,5 +67,26 @@ if (fs.existsSync(v101Path)) {
   console.log(`src/data/backtest-v101.json 생성 — ${slim101.symbols.length}종목`);
 }
 
+// v1.0.2 엔진(즉시 진입·양방향 0.2 ATR 연속 스캘핑·트레일링) 실데이터 검증 결과 — 있으면 함께 번들한다.
+const v102Path = path.join(ROOT, 'docs', 'backtest-v1.0.2.json');
+if (fs.existsSync(v102Path)) {
+  const v102 = JSON.parse(fs.readFileSync(v102Path, 'utf8'));
+  const slim102 = {
+    generatedAt: v102.generatedAt,
+    engine: v102.engine,
+    assumptions: v102.assumptions,
+    total: v102.total,
+    symbols: v102.symbols.map((r) => ({
+      symbol: r.symbol, bars: r.bars, cycles: r.cycles, winRate: r.winRate,
+      returnPct: r.returnPct, mddPct: r.mddPct, profitFactor: r.profitFactor,
+      avgHoldMin: r.avgHoldMin, avgLegs: r.avgLegs, maxLegs: r.maxLegs,
+      maxMarginPct: r.maxMarginPct, wipedOut: r.wipedOut, reasons: r.reasons,
+      grossNoCost: r.grossNoCost,
+    })),
+  };
+  fs.writeFileSync(path.join(ROOT, 'src', 'data', 'backtest-v102.json'), JSON.stringify(slim102, null, 2));
+  console.log(`src/data/backtest-v102.json 생성 — ${slim102.symbols.length}종목`);
+}
+
 fs.writeFileSync(path.join(ROOT, 'src', 'data', 'backtest.json'), JSON.stringify(slim, null, 2));
 console.log(`src/data/backtest.json 생성 — 전략 ${slim.ranking.length}종, 종목별 ${slim.perSymbol.length}행, 크기 ${(fs.statSync(path.join(ROOT, 'src/data/backtest.json')).size / 1024).toFixed(1)}KB`);

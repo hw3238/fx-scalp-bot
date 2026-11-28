@@ -1,18 +1,29 @@
 package com.hw3238.fxscalpb;
 
 /**
- * 볼린저밴드(20,2) + RSI(14) 역추세 진입, 마진 풀활용 랏, 트레일링 일괄 청산 계산.
+ * 단기 모멘텀 즉시 진입, 마진 풀활용 랏, 트레일링 일괄 청산 계산.
  * 웹 전략 엔진(src/lib/strategy.ts)과 동일한 규칙을 Java로 옮긴 것.
  */
 public final class FxSignal {
     private FxSignal() {}
 
     /** 고속 스캘핑 추가 진입 간격 (ATR 배수) */
-    public static final double ADD_ATR = 0.3;
+    public static final double ADD_ATR = 0.2;
     /** 가용 증거금 중 주문에 쓰는 상한 (주문 거절 방지 최소 버퍼) */
     public static final double MARGIN_USE = 0.9;
-    private static final double[] LEG_WEIGHTS = {1, 1, 1.5, 2, 2, 2};
-    private static final double LEG_WEIGHT_SUM = 9.5;
+    private static final double[] LEG_WEIGHTS = {1, 1.1, 1.2, 1.2, 1.2, 1.1, 1, 0.9, 0.8, 0.5};
+    private static final double LEG_WEIGHT_SUM = 10.0;
+
+    /** 마지막 n개 값의 EMA */
+    public static double ema(double[] values, int n, int period) {
+        if (n < period || values.length < n) return Double.NaN;
+        double sum = 0;
+        for (int i = 0; i < period; i++) sum += values[i];
+        double prev = sum / period;
+        double k = 2.0 / (period + 1);
+        for (int i = period; i < n; i++) prev = values[i] * k + prev * (1 - k);
+        return prev;
+    }
 
     public static double[] bollinger(double[] c, int period, double mult) {
         if (c.length < period) return null;
@@ -53,18 +64,40 @@ public final class FxSignal {
         return sum / period;
     }
 
-    /** 1 = 매수, -1 = 매도, 0 = 없음. 마지막 봉은 진행 중이므로 제외한다. */
-    public static int signal(double[] closes) {
-        if (closes.length < 31) return 0;
-        double[] closed = new double[closes.length - 1];
-        System.arraycopy(closes, 0, closed, 0, closed.length);
-        double[] bb = bollinger(closed, 20, 2);
+    /**
+     * 1 = 매수, -1 = 매도, 0 = 데이터 부족.
+     * 볼린저·RSI 극단값을 기다리지 않고 EMA 9/21·현재가 위치·최신 마감봉 방향·직전 봉 대비 변화를 점수로 합산하며,
+     * 중립이면 최신 봉 방향 → 직전 봉 대비 방향 → 매수 순으로 방향을 정한다(포지션이 없으면 즉시 진입).
+     */
+    public static int signal(double[] opens, double[] closes) {
+        int n = closes.length;
+        if (n < 31 || opens.length < n) return 0;
+        int m = n - 1; // 진행 중인 마지막 봉 제외
+        double[] closed = new double[m];
+        System.arraycopy(closes, 0, closed, 0, m);
+        double last = closed[m - 1];
+        double prev = closed[m - 2];
+        double e9 = ema(closed, m, 9);
+        double e21 = ema(closed, m, 21);
         double r = rsi(closed, 14);
-        if (bb == null || Double.isNaN(r)) return 0;
-        double last = closed[closed.length - 1];
-        if (last < bb[2] && r < 30) return 1;
-        if (last > bb[1] && r > 70) return -1;
-        return 0;
+        double score = 0;
+        if (!Double.isNaN(e9) && !Double.isNaN(e21)) {
+            if (e9 > e21) score += 2; else if (e9 < e21) score -= 2;
+            if (last > e9) score += 1; else if (last < e9) score -= 1;
+        }
+        double body = closes[m - 1] - opens[m - 1];
+        if (body > 0) score += 1; else if (body < 0) score -= 1;
+        if (last > prev) score += 1; else if (last < prev) score -= 1;
+        if (!Double.isNaN(r)) {
+            if (r > 55) score += 0.5; else if (r < 45) score -= 0.5;
+        }
+        if (score > 0) return 1;
+        if (score < 0) return -1;
+        if (body > 0) return 1;
+        if (body < 0) return -1;
+        if (last > prev) return 1;
+        if (last < prev) return -1;
+        return 1;
     }
 
     /** 마지막 두 마감봉이 연속으로 포지션 반대 방향(음봉/양봉)이면 모멘텀이 꺾인 것으로 본다. */
@@ -99,7 +132,7 @@ public final class FxSignal {
         return Math.max(0, Math.floor(raw * 100.0) / 100.0);
     }
 
-    /** 자본 연동 첫 진입 랏: 가용 자본의 90%를 6단 가중치(합 9.5)로 나눈 1단 몫. */
+    /** 자본 연동 첫 진입 랏: 가용 자본의 90%를 10단 가중치(합 10)로 나눈 1단 몫. */
     public static double baseLot(double equity, double contractSize, double price, double leverage) {
         double cap = equity > 0 ? equity : 10000;
         double capacity = lotsForBudget(contractSize, price, cap * MARGIN_USE, leverage);
@@ -107,7 +140,7 @@ public final class FxSignal {
         return Math.max(0.01, Math.floor(raw * 100.0) / 100.0);
     }
 
-    /** 기준 랏 × 단수 가중치 */
+    /** 기준 랏 × 단수 가중치 (10단 이후는 마지막 가중치로 계속 — 개수 상한 없음) */
     public static double legLot(double baseLot, int legIndex) {
         int i = Math.max(0, Math.min(legIndex, LEG_WEIGHTS.length - 1));
         double raw = Math.max(0, baseLot) * LEG_WEIGHTS[i];

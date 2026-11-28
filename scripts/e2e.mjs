@@ -59,6 +59,7 @@ try {
   // 1) 조종석 (데모)
   await page.goto(`${BASE}/?demo=1`, { waitUntil: 'networkidle' });
   await page.waitForSelector('[data-testid="equity"]');
+  await page.waitForSelector('[data-testid="basket-XAUUSD"]', { timeout: 20000 });
   await wait(600);
 
   check('계좌 배지', (await page.getByTestId('account-pill').innerText()).includes('가상 데모'), '');
@@ -74,8 +75,12 @@ try {
   const basketText = await page.getByTestId('basket-XAUUSD').innerText();
   check('트레일링 가동선 표시', basketText.includes('가동선'), basketText);
   check('가동선·청산 조건 표시', basketText.includes('가동선') && basketText.includes('트레일링가'), basketText);
-  check('마진 풀활용 안내', (await page.locator('.app').innerText()).includes('가용 증거금의 90%'), '');
-  check('고정 목표 문구 없음', !(await page.locator('.app').innerText()).includes('자동 목표'), '');
+  const cockpitAll = await page.locator('.app').innerText();
+  check('마진 풀활용 안내', cockpitAll.includes('마진 풀활용'), '');
+  check('단수 무제한 안내', cockpitAll.includes('포지션 개수 제한은 없습니다'), '');
+  check('고정 목표 문구 없음', !cockpitAll.includes('자동 목표'), '');
+  check('즉시 진입 안내', cockpitAll.includes('즉시 진입') || cockpitAll.includes('단기 모멘텀'), '');
+  check('포지션 개수 상한 문구 없음', !/최대\s*\d+\s*단/.test(cockpitAll), '');
   await page.screenshot({ path: path.join(SHOTS, '01-cockpit.png') });
   await page.screenshot({ path: path.join(SHOTS, '01-cockpit-full.png'), fullPage: true });
 
@@ -126,8 +131,10 @@ try {
   check('리포트 승률 표기', reportText.includes('승률'), '');
   check('리포트 1위 전략', reportText.includes('1위'), '');
   check('영문 파라미터 없음', !reportText.includes('Basket Target'), '');
-  check('v1.0.1 엔진 검증 카드', await page.getByTestId('v101-check').isVisible());
+  check('v1.0.2 엔진 검증 카드', await page.getByTestId('v102-check').isVisible());
+  check('즉시 진입 설명', reportText.includes('단기 모멘텀') && reportText.includes('0.2 ATR'), '');
   check('청산 방식 갱신', reportText.includes('되돌림 청산') && reportText.includes('고정 목표가'), '');
+  check('리포트 포지션 상한 문구 없음', !/최대\s*\d+\s*단/.test(reportText), '');
   await page.screenshot({ path: path.join(SHOTS, '02-report.png') });
 
   // 3) 설정
@@ -155,6 +162,51 @@ try {
 
   check('콘솔 에러 없음', consoleErrors.length === 0, consoleErrors.join(' | '));
   await context.close();
+
+  // 5) 가상 데모 · 자동매매 ON — 즉시 첫 진입 + 가격 변동에 따른 연속 추가 진입
+  const ctx2 = await browser.newContext({ ...devices['iPhone 14 Pro'], viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, locale: 'ko-KR', timezoneId: 'Asia/Seoul' });
+  const p2 = await ctx2.newPage();
+  const errs2 = [];
+  p2.on('console', (m) => { if (m.type() === 'error') errs2.push(m.text()); });
+  p2.on('pageerror', (e) => errs2.push(`pageerror: ${e.message}`));
+  await p2.goto(`${BASE}/?demo=1`, { waitUntil: 'networkidle' });
+  await p2.waitForSelector('[data-testid="equity"]');
+
+  // 시드 포지션이 없는 유로를 켜서 "포지션이 없으면 즉시 진입"을 확인한다.
+  await p2.getByTestId('toggle-EURUSD').click();
+  await wait(200);
+  const legsOf = async () => {
+    const el = p2.getByTestId('basket-XAUUSD');
+    if (!(await el.count())) return 0;
+    const m = (await el.innerText()).match(/(\d+)단/);
+    return m ? Number(m[1]) : 0;
+  };
+  const beforeLegs = await legsOf();
+
+  await p2.getByTestId('auto-power').click();
+  let eurAppeared = false;
+  for (let i = 0; i < 50; i++) {
+    await wait(300);
+    if (await p2.getByTestId('basket-EURUSD').count()) { eurAppeared = true; break; }
+  }
+  check('자동매매 ON → 빈 종목 즉시 첫 진입', eurAppeared, '');
+  const eurText = eurAppeared ? await p2.getByTestId('basket-EURUSD').innerText() : '';
+  check('첫 진입 1단', /1단/.test(eurText), eurText);
+
+  let addedLegs = beforeLegs;
+  for (let i = 0; i < 60; i++) {
+    await wait(300);
+    addedLegs = Math.max(addedLegs, await legsOf());
+    if (addedLegs >= beforeLegs + 1) break;
+  }
+  check('가격 변동 → 추가 진입이 쌓인다', beforeLegs > 0 && addedLegs > beforeLegs, `${beforeLegs}단 → ${addedLegs}단`);
+  await wait(400);
+  await p2.screenshot({ path: path.join(SHOTS, '06-autotrade-demo.png') });
+  await p2.getByTestId('auto-power').click();
+  await wait(300);
+  check('자동매매 정지', (await p2.getByTestId('auto-state').innerText()).includes('중지'), '');
+  check('자동매매 화면 콘솔 에러 없음', errs2.length === 0, errs2.join(' | '));
+  await ctx2.close();
 } catch (e) {
   console.error('E2E 예외:', e.message);
   fails.push(`exception: ${e.message}`);

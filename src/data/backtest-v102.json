@@ -1,0 +1,70 @@
+{
+  "generatedAt": "2026-11-28T02:36:00.889Z",
+  "engine": "v1.0.2",
+  "assumptions": {
+    "START_BALANCE": 10000,
+    "LEVERAGE": 100,
+    "MARGIN_USE": 0.9,
+    "ADD_ATR": 0.2,
+    "entry": "단기 모멘텀 즉시 진입 (EMA 9/21 · 최신 마감봉 · 직전 봉 대비 · RSI)",
+    "add": "마지막 진입가 대비 ±0.2 ATR 양방향 · 단수 제한 없음 (가용 증거금만)",
+    "trail": "arm 0.5 ATR, giveBack 0.3 ATR, SL 1.2 ATR"
+  },
+  "total": {
+    "netUsd": -18897.05,
+    "returnPct": -94.49,
+    "cycles": 941
+  },
+  "symbols": [
+    {
+      "symbol": "XAUUSD",
+      "bars": 4000,
+      "cycles": 659,
+      "winRate": 50.08,
+      "returnPct": -91.92,
+      "mddPct": 96.39,
+      "profitFactor": 0.95,
+      "avgHoldMin": 29.8,
+      "avgLegs": 7.22,
+      "maxLegs": 25,
+      "maxMarginPct": 90,
+      "wipedOut": true,
+      "reasons": {
+        "SL": 185,
+        "TRAIL": 473,
+        "END": 1
+      },
+      "grossNoCost": {
+        "returnPct": -92.08,
+        "winRate": 53.04,
+        "profitFactor": 0.98,
+        "cycles": 1054
+      }
+    },
+    {
+      "symbol": "BTCUSD",
+      "bars": 4000,
+      "cycles": 282,
+      "winRate": 48.23,
+      "returnPct": -97.05,
+      "mddPct": 96.76,
+      "profitFactor": 0.94,
+      "avgHoldMin": 69.6,
+      "avgLegs": 6.36,
+      "maxLegs": 17,
+      "maxMarginPct": 89.9,
+      "wipedOut": true,
+      "reasons": {
+        "TRAIL": 197,
+        "SL": 84,
+        "END": 1
+      },
+      "grossNoCost": {
+        "returnPct": 9051.14,
+        "winRate": 51.26,
+        "profitFactor": 1,
+        "cycles": 1629
+      }
+    }
+  ]
+}

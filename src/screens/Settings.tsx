@@ -226,7 +226,7 @@ export function Settings({ settings, onChange, engine, history, logs, notify, on
           <div className="row" style={{ paddingTop: 0 }}>
             <div className="row-main">
               <b>자동매매</b>
-              <span>{settings.autoTrade ? `가동 중 · ${settings.pollSec}초마다 확인` : '중지됨'}</span>
+              <span>{settings.autoTrade ? `가동 중 · ${settings.pollSec}초마다 즉시 진입·연속 추가 확인` : '중지됨'}</span>
             </div>
             <button
               className="switch"
@@ -308,7 +308,7 @@ export function Settings({ settings, onChange, engine, history, logs, notify, on
         </details>
 
         <div className="inline-note" style={{ marginTop: 20, justifyContent: 'center' }}>
-          스캘프 FX 1.0.1 · MetaApi REST · FxPro-MT5
+          스캘프 FX 1.0.2 · MetaApi REST · FxPro-MT5
         </div>
       </div>
     </>

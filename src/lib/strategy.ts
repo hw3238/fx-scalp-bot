@@ -1,4 +1,4 @@
-import type { AccountSnapshot, Basket, BasketLeg, Position, SymbolKey } from './types';
+import type { Basket, BasketLeg, Position, SymbolKey } from './types';
 import { SYMBOLS } from './types';
 import type { Candle } from './metaapi';
 
@@ -13,11 +13,11 @@ export interface Indicators {
 
 /**
  * 고속 스캘핑 추가 진입 간격 (ATR 배수).
- * v1.0.1: 0.8 ATR의 느린 템포에서 0.25~0.35 ATR 고속 연속 진입으로 전환.
+ * v1.0.2: 0.2 ATR — 유리한 방향(피라미딩)·불리한 방향(물타기) 양쪽 모두 같은 간격으로 촘촘히 쌓는다.
  */
-export const ADD_ATR = 0.3;
+export const ADD_ATR = 0.2;
 /** 허용 간격 범위 (표시·검증용) */
-export const ADD_ATR_RANGE: readonly [number, number] = [0.25, 0.35];
+export const ADD_ATR_RANGE: readonly [number, number] = [0.15, 0.25];
 
 /**
  * 가용 증거금 중 주문에 쓰는 상한.
@@ -26,11 +26,12 @@ export const ADD_ATR_RANGE: readonly [number, number] = [0.25, 0.35];
 export const MARGIN_USE = 0.9;
 
 /**
- * 마진 배분 가중치 (1단~6단). 합계만큼 나눠 배분하므로 6단을 채우면 가용 마진의 90%가 소진된다.
+ * 마진 배분 가중치 (1단~10단). 합계만큼 나눠 배분하므로 10단을 채우면 가용 마진의 90%가 소진된다.
  * 단수 제한이 아니라 배분 비율이며, 수익으로 여유가 늘면(또는 레버리지가 높으면) 같은 비율로 랏이 커진다.
+ * 10단을 넘겨도 마지막 가중치로 계속 쌓을 수 있고, 실제 개수는 오직 가용 증거금이 정한다.
  */
-export const LEG_WEIGHTS = [1, 1, 1.5, 2, 2, 2];
-export const LEG_WEIGHT_SUM = LEG_WEIGHTS.reduce((a, b) => a + b, 0);
+export const LEG_WEIGHTS = [1, 1.1, 1.2, 1.2, 1.2, 1.1, 1, 0.9, 0.8, 0.5];
+export const LEG_WEIGHT_SUM = Math.round(LEG_WEIGHTS.reduce((a, b) => a + b, 0) * 100) / 100;
 
 export function bollinger(closes: number[], period = 20, mult = 2): { mid: number; upper: number; lower: number } {
   const n = closes.length;
@@ -62,6 +63,14 @@ export function rsi(closes: number[], period = 14): number {
   return 100 - 100 / (1 + ag / al);
 }
 
+export function ema(values: number[], period: number): number {
+  if (values.length < period) return NaN;
+  let prev = values.slice(0, period).reduce((a, b) => a + b, 0) / period;
+  const k = 2 / (period + 1);
+  for (let i = period; i < values.length; i++) prev = values[i] * k + prev * (1 - k);
+  return prev;
+}
+
 export function atr(candles: Candle[], period = 14): number {
   const n = candles.length;
   if (n < period + 1) return NaN;
@@ -89,16 +98,55 @@ export function analyze(candles: Candle[]): Indicators | null {
   return { bbMid: bb.mid, bbUpper: bb.upper, bbLower: bb.lower, rsi: r, atr: a, close };
 }
 
+export type EntryReason = 'trend' | 'candle' | 'tick' | 'fallback';
+
 /**
- * 선정 전략: 볼린저밴드(20,2) + RSI(14) 역추세 분할 진입.
- * 밴드 하단 이탈 & RSI<30 → 매수, 상단 이탈 & RSI>70 → 매도.
+ * 즉시 진입 방향 판단 (v1.0.2).
+ * 볼린저·RSI 극단값을 기다리지 않고, 단기 추세(EMA 9/21)·현재가 위치·최신 마감봉 방향·직전 봉 대비 변화를
+ * 점수로 합산해 방향을 바로 정한다. 점수가 0인 중립 구간에서도 최신 봉 방향 → 직전 봉 대비 방향 순으로
+ * 방향을 정하므로, 데이터가 충분하면 side가 null이 되지 않는다(포지션이 없으면 곧바로 첫 진입).
  */
-export function entrySignal(candles: Candle[]): { side: 'long' | 'short' | null; ind: Indicators } | null {
+export function entryDecision(candles: Candle[]): { side: 'long' | 'short'; reason: EntryReason; ind: Indicators } | null {
   const ind = analyze(candles);
   if (!ind) return null;
-  if (ind.close < ind.bbLower && ind.rsi < 30) return { side: 'long', ind };
-  if (ind.close > ind.bbUpper && ind.rsi > 70) return { side: 'short', ind };
-  return { side: null, ind };
+  const closed = candles.slice(0, -1);
+  const closes = closed.map((c) => c.c);
+  const last = closed[closed.length - 1];
+  const prev = closed[closed.length - 2];
+  const window = closes.slice(-60);
+  const e9 = ema(window, 9);
+  const e21 = ema(window, 21);
+
+  let score = 0;
+  if (Number.isFinite(e9) && Number.isFinite(e21)) {
+    if (e9 > e21) score += 2;
+    else if (e9 < e21) score -= 2;
+    if (ind.close > e9) score += 1;
+    else if (ind.close < e9) score -= 1;
+  }
+  const body = last.c - last.o;
+  if (body > 0) score += 1;
+  else if (body < 0) score -= 1;
+  if (prev) {
+    const change = last.c - prev.c;
+    if (change > 0) score += 1;
+    else if (change < 0) score -= 1;
+  }
+  if (ind.rsi > 55) score += 0.5;
+  else if (ind.rsi < 45) score -= 0.5;
+
+  if (score > 0) return { side: 'long', reason: 'trend', ind };
+  if (score < 0) return { side: 'short', reason: 'trend', ind };
+  if (body > 0) return { side: 'long', reason: 'candle', ind };
+  if (body < 0) return { side: 'short', reason: 'candle', ind };
+  if (prev && last.c !== prev.c) return { side: last.c > prev.c ? 'long' : 'short', reason: 'tick', ind };
+  return { side: 'long', reason: 'fallback', ind };
+}
+
+/** 첫 진입 신호 — 데이터가 충분하면 항상 방향을 돌려준다. */
+export function entrySignal(candles: Candle[]): { side: 'long' | 'short'; ind: Indicators } | null {
+  const d = entryDecision(candles);
+  return d ? { side: d.side, ind: d.ind } : null;
 }
 
 /** 마지막 두 마감봉이 연속으로 포지션 반대 방향(음봉/양봉)이면 모멘텀이 꺾인 것으로 본다. */
@@ -178,18 +226,19 @@ export function capLotByMargin(
   return Math.max(meta.minLot, round2(Math.min(lot, affordable)));
 }
 
-/** 지금 남은 가용 증거금으로 추가로 태울 수 있는 단수 (고정 상한 없음) */
-export function dynamicLegLimit(
-  account: Pick<AccountSnapshot, 'freeMargin' | 'leverage' | 'equity'> | null,
+/**
+ * 추가 진입 여력 판정 — 단수 상한은 두지 않는다.
+ * 오직 가용 증거금으로 최소 거래 단위(0.01랏)를 살 수 있는지만 본다.
+ */
+export function canAffordLeg(
   symbol: SymbolKey,
   price: number,
-  lot: number,
-): number {
-  if (!account || !Number.isFinite(price) || price <= 0) return 0;
-  const perLeg = marginPerLot(symbol, price, account.leverage) * Math.max(lot, 0);
-  if (!(perLeg > 0)) return 0;
-  const usable = Math.max(account.freeMargin, 0) * MARGIN_USE;
-  return Math.max(0, Math.floor(usable / perLeg));
+  freeMargin: number,
+  leverage: number,
+): boolean {
+  if (!Number.isFinite(price) || price <= 0) return false;
+  if (!Number.isFinite(freeMargin) || freeMargin <= 0) return false;
+  return capLotByMargin(symbol, price, SYMBOLS[symbol].minLot, freeMargin, leverage) > 0;
 }
 
 export function valuePerPriceUnit(symbol: SymbolKey): number {
@@ -326,18 +375,34 @@ export function totalPnl(baskets: Basket[]): number {
   return baskets.reduce((a, b) => a + b.pnl, 0);
 }
 
-/** 다음 분할 추가 가격 (불리한 방향으로 ATR × 0.3) */
-export function nextAddPrice(basket: Basket, atrValue: number): number {
+/** 마지막 다리에서 ATR × 0.2 만큼 떨어진 다음 추가 가격 (direction: 불리한 쪽/유리한 쪽) */
+export function nextAddPrice(basket: Basket, atrValue: number, direction: 'adverse' | 'favorable' = 'adverse'): number {
   const last = basket.legs[basket.legs.length - 1];
   const gap = (Number.isFinite(atrValue) ? atrValue : 0) * ADD_ATR;
-  return basket.side === 'long' ? last.openPrice - gap : last.openPrice + gap;
+  const longWay = direction === 'favorable' ? 1 : -1;
+  const delta = basket.side === 'long' ? longWay : -longWay;
+  return last.openPrice + gap * delta;
 }
 
-export function shouldAdd(basket: Basket, lastPrice: number, atrValue: number, legLimit: number): boolean {
-  if (basket.legs.length >= Math.max(1, legLimit)) return false;
+/**
+ * 양방향 촘촘한 연속 진입 (v1.0.2).
+ * 마지막 진입가 대비 0.2 ATR 이상 움직였으면 방향을 가리지 않고 한 단 추가한다.
+ * - 유리한 방향: 추세에 올라타는 피라미딩
+ * - 불리한 방향: 평균 단가를 낮추는 물타기
+ * 단수 상한은 없다. canAfford(가용 증거금으로 0.01랏을 살 수 있는가)만 확인한다.
+ */
+export function shouldAdd(
+  basket: Basket,
+  lastPrice: number,
+  atrValue: number,
+  canAfford = true,
+): boolean {
+  if (!canAfford) return false;
   if (!Number.isFinite(atrValue) || atrValue <= 0) return false;
-  const target = nextAddPrice(basket, atrValue);
-  return basket.side === 'long' ? lastPrice <= target : lastPrice >= target;
+  if (basket.legs.length === 0) return false;
+  const last = basket.legs[basket.legs.length - 1];
+  const moved = Math.abs(lastPrice - last.openPrice);
+  return moved >= atrValue * ADD_ATR - 1e-9;
 }
 
 export type BasketAction = 'TRAIL' | 'MOMENTUM' | 'SL' | null;

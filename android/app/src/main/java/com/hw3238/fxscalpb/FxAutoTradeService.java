@@ -115,6 +115,7 @@ public class FxAutoTradeService extends Service {
         Map<String, Double> volume = new HashMap<>();
         Map<String, Integer> legs = new HashMap<>();
         Map<String, Double> lastOpen = new HashMap<>();
+        Map<String, String> lastTime = new HashMap<>();
         Map<String, Double> avgEntry = new HashMap<>();
         Map<String, Boolean> isBuy = new HashMap<>();
 
@@ -126,7 +127,11 @@ public class FxAutoTradeService extends Service {
             pnl.put(symbol, pnl.getOrDefault(symbol, 0.0) + p.optDouble("unrealizedProfit", 0));
             volume.put(symbol, volume.getOrDefault(symbol, 0.0) + v);
             legs.put(symbol, legs.getOrDefault(symbol, 0) + 1);
-            lastOpen.put(symbol, p.optDouble("openPrice", 0));
+            String t = p.optString("time", "");
+            if (t.compareTo(lastTime.getOrDefault(symbol, "")) >= 0) {
+                lastTime.put(symbol, t);
+                lastOpen.put(symbol, p.optDouble("openPrice", 0));
+            }
             avgEntry.put(symbol, avgEntry.getOrDefault(symbol, 0.0) + p.optDouble("openPrice", 0) * v);
             isBuy.put(symbol, "POSITION_TYPE_BUY".equals(p.optString("type", "")));
         }
@@ -179,18 +184,19 @@ public class FxAutoTradeService extends Service {
                     continue;
                 }
 
-                // 고속 연속 분할 추가 진입 (0.3 ATR · 마진이 허용하는 한)
+                // 양방향 촘촘한 연속 분할 추가 진입 (마지막 진입가 대비 0.2 ATR · 단수 제한 없음 · 마진이 정한다)
                 double open = lastOpen.getOrDefault(symbol, price);
                 double gap = atr * FxSignal.ADD_ATR;
-                boolean adverse = buy ? price <= open - gap : price >= open + gap;
-                if (adverse && atr > 0) {
+                boolean favorable = buy ? price > open : price < open;
+                boolean moved = atr > 0 && Math.abs(price - open) >= gap;
+                if (moved) {
                     int leg = legs.get(symbol);
                     double base = FxSignal.baseLot(equity, contract, price, leverage);
                     double want = FxSignal.legLot(base, leg);
                     double lot = FxSignal.capLotByMargin(contract, price, want, freeMargin, leverage);
                     if (lot > 0) {
                         api.open(symbol, buy, lot);
-                        lastLine = symbol + " " + (leg + 1) + "단 추가 진입 · " + lot + "랏";
+                        lastLine = symbol + " " + (leg + 1) + "단 추가 진입 · " + lot + "랏 (" + (favorable ? "순행" : "역행") + ")";
                     } else {
                         lastLine = symbol + " 가용 증거금 부족 · 추가 진입 대기";
                     }
@@ -198,7 +204,7 @@ public class FxAutoTradeService extends Service {
                 }
                 lastLine = symbol + (armed ? " 수익 추적 중 · 최고 " + FxApi.round2(peak) + " USD" : " 관찰 중 · " + FxApi.round2(currentPnl) + " USD");
             } else if (n > 30) {
-                int sig = FxSignal.signal(closes);
+                int sig = FxSignal.signal(opens, closes);
                 if (sig != 0 && price > 0) {
                     double base = FxSignal.baseLot(equity, contract, price, leverage);
                     double lot = FxSignal.capLotByMargin(contract, price, FxSignal.legLot(base, 0), freeMargin, leverage);

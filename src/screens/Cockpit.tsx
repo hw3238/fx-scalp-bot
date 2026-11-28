@@ -122,8 +122,8 @@ export function Cockpit({ settings, engine, onToggleSymbol, onToggleAuto, onEmer
               <div className="state" data-testid="auto-state">{autoOn ? '자동매매 가동 중' : '자동매매 중지됨'}</div>
               <div className="desc">
                 {autoOn
-                  ? `${settings.pollSec}초마다 시세와 합산 손익을 확인하고, 수익이 붙으면 최고점을 따라 끌고 가다 꺾이면 일괄 청산합니다.`
-                  : `활성 종목 ${enabledCount}개 · 진입 신호를 기다리는 중`}
+                  ? `${settings.pollSec}초마다 시세를 확인하고, 포지션이 없으면 단기 모멘텀 방향으로 바로 진입한 뒤 0.2 ATR마다 양방향으로 촘촘히 연속 진입합니다. 수익이 붙으면 최고점을 따라 끌고 가다 꺾이면 일괄 청산합니다.`
+                  : `활성 종목 ${enabledCount}개 · 켜는 즉시 단기 모멘텀 방향으로 첫 진입`}
               </div>
             </div>
             <button
@@ -155,7 +155,7 @@ export function Cockpit({ settings, engine, onToggleSymbol, onToggleAuto, onEmer
         <div className="card">
           <div className="card-title">
             <h2>종목</h2>
-            <span className="aside">마진 풀활용 · 자동 랏</span>
+            <span className="aside">마진 풀활용 · 자동 랏 · 단수 무제한</span>
           </div>
           <div className="rows">
             {(Object.keys(SYMBOLS) as SymbolKey[]).map((key) => {
@@ -202,8 +202,8 @@ export function Cockpit({ settings, engine, onToggleSymbol, onToggleAuto, onEmer
               <b>진행 중인 포지션이 없습니다</b>
               <span>
                 {autoOn
-                  ? '조건이 맞는 진입 신호를 기다리는 중입니다.'
-                  : '자동매매를 켜면 신호가 발생할 때 분할 진입합니다.'}
+                  ? '포지션이 비어 있으니 단기 모멘텀 방향으로 첫 진입을 준비합니다. 가격이 0.2 ATR 움직이면 그 방향으로 계속 쌓입니다.'
+                  : '자동매매를 켜면 조건을 기다리지 않고 단기 모멘텀 방향으로 바로 첫 진입하고, 0.2 ATR마다 양방향으로 촘촘히 이어 붙입니다.'}
               </span>
             </div>
           ) : (
@@ -260,9 +260,10 @@ export function Cockpit({ settings, engine, onToggleSymbol, onToggleAuto, onEmer
 
         <div className="inline-note">
           <span>
-            랏과 분할 개수는 가용 증거금의 90%까지 엔진이 자동으로 태웁니다. 고정 목표가는 두지 않고,
-            수익이 가동선을 넘으면 최고 수익을 따라 끌고 가다 되돌리거나 모멘텀이 꺾이면 전량 일괄 청산합니다.
-            가용 증거금이 없으면 주문을 보내지 않습니다.
+            포지션이 없으면 단기 모멘텀을 읽어 곧바로 첫 진입합니다. 이후 마지막 진입가에서 0.2 ATR 움직일 때마다
+            유리한 방향(피라미딩)·불리한 방향(물타기) 가리지 않고 한 단씩 이어 붙이며, 포지션 개수 제한은 없습니다.
+            가용 증거금으로 0.01랏을 살 수 있는 한 계속 쌓고, 고정 목표가 없이 수익이 가동선을 넘으면 최고 수익을 따라
+            끌고 가다 되돌리거나 모멘텀이 꺾이면 전량 일괄 청산합니다.
           </span>
         </div>
       </div>
