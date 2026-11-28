@@ -7,8 +7,8 @@
 | 엔진 단위 검증 | `npm run check:engine` — 50항목 전부 통과 (마진 랏·레버리지 방어·0.3 ATR 간격·트레일링·모멘텀·손절) |
 | 타입·번들 | `tsc -b` 오류 0 · `vite build` 성공 (dist 205KB) |
 | Playwright E2E | 34항목 통과, 콘솔 에러 0 (`docs/screenshots` 갱신) |
-| 라이브 | https://hw3238.github.io/fx-scalp-bot/ — `index-QOrdt4mJ.js` 배포, 라이브 E2E 7항목 통과 |
-| APK | `fx-scalp-bot-public-v1.0.1.apk` (3,253,999 bytes) · `versionCode 2` / `versionName 1.0.1`, 서명 `CN=FX Scalp` (v1.0.0과 동일 인증서 → 덮어쓰기 설치 가능) |
+| 라이브 | https://hw3238.github.io/fx-scalp-bot/ — `index-CGjxA3U3.js` 배포, 라이브 E2E 7항목 통과 |
+| APK | `fx-scalp-bot-public-v1.0.1.apk` (3,253,999 bytes · sha256 `1a5bfa5d…7e362`) · `versionCode 2` / `versionName 1.0.1`, 서명 `CN=FX Scalp` (v1.0.0과 동일 인증서 → 덮어쓰기 설치 가능) |
 | 공개 APK 토큰 | 없음 (번들 내 토큰 문자열 0건) |
 | 개인 APK | `/workspace/downloads/fx-scalp-bot.apk` — 토큰 프리셋 포함, `versionCode 2` / `1.0.1` |
 | Release | https://github.com/hw3238/fx-scalp-bot/releases/tag/v1.0.1 — 공개 APK 첨부 |

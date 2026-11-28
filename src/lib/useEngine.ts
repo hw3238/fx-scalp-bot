@@ -393,6 +393,8 @@ export function useEngine(
   const baseLots = useMemo(() => {
     const out = {} as Partial<Record<SymbolKey, number>>;
     const leverage = state.account?.leverage ?? 100;
+    // 잔고가 0이면 실제로 태울 수 있는 랏이 없으므로 표시하지 않는다.
+    if (state.account && !(state.account.equity > 0)) return out;
     const equity = state.account?.equity ?? 10000;
     const priceOf = (k: SymbolKey) => {
       const cached = state.candles[k];

@@ -262,6 +262,7 @@ export function Cockpit({ settings, engine, onToggleSymbol, onToggleAuto, onEmer
           <span>
             랏과 분할 개수는 가용 증거금의 90%까지 엔진이 자동으로 태웁니다. 고정 목표가는 두지 않고,
             수익이 가동선을 넘으면 최고 수익을 따라 끌고 가다 되돌리거나 모멘텀이 꺾이면 전량 일괄 청산합니다.
+            가용 증거금이 없으면 주문을 보내지 않습니다.
           </span>
         </div>
       </div>
