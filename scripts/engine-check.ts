@@ -12,6 +12,7 @@ import {
   marginPerLot,
   momentumBreak,
   priceForPnl,
+  sanitizeLeverage,
   shouldAdd,
   trailPlan,
 } from '../src/lib/strategy';
@@ -43,6 +44,12 @@ ok('분할: 6단 합계 증거금이 80% 이상', totalMargin >= 10000 * 0.8, `$
 ok('분할: 가중치 합 9.5', LEG_WEIGHT_SUM === 9.5, String(LEG_WEIGHT_SUM));
 ok('분할: 3단은 1단보다 크다', lotFromBase('XAUUSD', 0.25, 2) > lotFromBase('XAUUSD', 0.25, 1), '');
 ok('랏: 자본 미확인 시 $10,000 기준으로 산정', dynamicBaseLot('XAUUSD', 3666, 0, 100) === 0.25, String(dynamicBaseLot('XAUUSD', 3666, 0, 100)));
+
+// ── 1-1) 비정상 레버리지 방어 ────────────────────────────────────
+ok('레버리지: 0 → 100배', sanitizeLeverage(0) === 100, String(sanitizeLeverage(0)));
+ok('레버리지: 2,000,000,000 → 100배', sanitizeLeverage(2000000000) === 100, String(sanitizeLeverage(2000000000)));
+ok('레버리지: 500배 유지', sanitizeLeverage(500) === 500, '');
+ok('레버리지: 비정상값이면 랏도 표준 기준', dynamicBaseLot('XAUUSD', 3666, 10000, 2000000000) === 0.25, String(dynamicBaseLot('XAUUSD', 3666, 10000, 2000000000)));
 
 // ── 2) 분할 한도는 마진이 정한다 (고정 상한 없음) ─────────────────
 const rich = { freeMargin: 1000000, leverage: 100, equity: 1000000 };

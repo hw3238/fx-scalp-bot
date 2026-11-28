@@ -113,10 +113,15 @@ export function momentumBreak(candles: Candle[], side: 'long' | 'short'): boolea
 
 const round2 = (v: number) => Number(v.toFixed(2));
 
+/** 브로커가 돌려주는 레버리지가 비정상(0·무한대·과대)이면 표준 100배로 본다. */
+export function sanitizeLeverage(leverage: number): number {
+  return Number.isFinite(leverage) && leverage >= 1 && leverage <= 2000 ? leverage : 100;
+}
+
 /** 1랏의 증거금 (명목가 / 레버리지) */
 export function marginPerLot(symbol: SymbolKey, price: number, leverage: number): number {
   const meta = SYMBOLS[symbol];
-  const lev = Number.isFinite(leverage) && leverage > 0 ? leverage : 100;
+  const lev = sanitizeLeverage(leverage);
   if (!Number.isFinite(price) || price <= 0) return 0;
   return (meta.contractSize * price) / lev;
 }

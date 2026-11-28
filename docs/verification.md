@@ -1,4 +1,23 @@
-# 검증 기록 (v1.0.0)
+# 검증 기록
+
+## v1.0.1 — 마진 풀활용 · 고속 스캘핑 (2026-11-28)
+
+| 항목 | 결과 |
+|---|---|
+| 엔진 단위 검증 | `npm run check:engine` — 50항목 전부 통과 (마진 랏·레버리지 방어·0.3 ATR 간격·트레일링·모멘텀·손절) |
+| 타입·번들 | `tsc -b` 오류 0 · `vite build` 성공 (dist 205KB) |
+| Playwright E2E | 34항목 통과, 콘솔 에러 0 (`docs/screenshots` 갱신) |
+| 라이브 | https://hw3238.github.io/fx-scalp-bot/ — `index-QOrdt4mJ.js` 배포, 라이브 E2E 7항목 통과 |
+| APK | `fx-scalp-bot-public-v1.0.1.apk` (3,253,999 bytes) · `versionCode 2` / `versionName 1.0.1`, 서명 `CN=FX Scalp` (v1.0.0과 동일 인증서 → 덮어쓰기 설치 가능) |
+| 공개 APK 토큰 | 없음 (번들 내 토큰 문자열 0건) |
+| 개인 APK | `/workspace/downloads/fx-scalp-bot.apk` — 토큰 프리셋 포함, `versionCode 2` / `1.0.1` |
+| Release | https://github.com/hw3238/fx-scalp-bot/releases/tag/v1.0.1 — 공개 APK 첨부 |
+| 실데이터 재검증 | 5분봉 4,000봉 · $10,000/100배 · 최대 증거금 사용률 88% — 골드 +13.7%(MDD 24.1%), 비트코인 +57.1%(MDD 35.1%), 263회 (`docs/backtest-report-v1.0.1.md`) |
+| MetaApi 계좌 | `account-information` **HTTP 200** (이전 504 해소). 단 잔고·자기자본 **0 USD**, 레버리지 **2,000,000,000** 반환 → 앱은 레버리지를 1~2000 범위로 제한해 표준 100배로 계산 |
+
+---
+
+## v1.0.0
 
 ## 1. 백테스트 — 실제 시세
 

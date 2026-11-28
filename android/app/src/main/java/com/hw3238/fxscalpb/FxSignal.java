@@ -79,9 +79,14 @@ public final class FxSignal {
         return false;
     }
 
+    /** 브로커가 돌려주는 레버리지가 비정상(0·과대)이면 표준 100배로 본다. */
+    public static double sanitizeLeverage(double leverage) {
+        return (leverage >= 1 && leverage <= 2000) ? leverage : 100;
+    }
+
     /** 1랏의 증거금 (명목가 / 레버리지) */
     public static double marginPerLot(double contractSize, double price, double leverage) {
-        double lev = leverage > 0 ? leverage : 100;
+        double lev = sanitizeLeverage(leverage);
         if (price <= 0 || contractSize <= 0) return 0;
         return (contractSize * price) / lev;
     }
